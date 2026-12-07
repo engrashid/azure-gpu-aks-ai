@@ -79,6 +79,16 @@ spec:
             # Prevent any outbound download attempts — model is on local disk.
             - name: TRANSFORMERS_OFFLINE
               value: "1"
+            # vLLM API key for machine-to-machine access, sourced from the
+            # Terraform-managed secret referenced by auth.apiKeySecretName.
+            # When empty, no API-key auth is enforced (browser SSO only).
+            {{- if .Values.auth.apiKeySecretName }}
+            - name: VLLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.apiKeySecretName | quote }}
+                  key: {{ .Values.auth.apiKeySecretKey | quote }}
+            {{- end }}
 
           # Additional env vars from the ConfigMap (CUDA tuning, log levels, etc.)
           envFrom:

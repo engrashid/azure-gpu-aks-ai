@@ -73,3 +73,29 @@ resource "kubernetes_secret_v1" "oauth2_proxy" {
     ignore_changes = [data]
   }
 }
+
+# ── vLLM API key ──────────────────────────────────────────────────────────────
+# Static Bearer key for machine-to-machine access to the OpenAI-compatible
+# vLLM endpoint (OpenClaw, other services). Generated once; Terraform is the
+# source of truth. Rotate by tainting this resource or replacing the secret.
+
+resource "random_password" "qwen_api_key" {
+  length  = 48
+  special = false
+}
+
+resource "kubernetes_secret_v1" "qwen_api_key" {
+  count = var.enabled ? 1 : 0
+
+  metadata {
+    name      = "qwen-api-key"
+    namespace = "gpu-inference"
+    labels = {
+      "managed-by" = "terraform"
+    }
+  }
+
+  data = {
+    "api-key" = random_password.qwen_api_key.result
+  }
+}

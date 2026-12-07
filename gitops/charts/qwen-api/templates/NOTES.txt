@@ -62,6 +62,16 @@ Qwen API — {{ .Chart.AppVersion }} — deployed to {{ .Release.Namespace }}
   Add to /etc/hosts (laptop):
     <LB_IP>  {{ (index .Values.ingress.hosts 0).host }}
 
+{{- if .Values.m2mIngress.enabled }}
+━━━ Machine-to-machine (API key) ──────────────────────────────────────────────
+
+  Private endpoint for OpenAI-compatible consumers (no oauth2-proxy):
+    https://{{ (index .Values.m2mIngress.hosts 0).host }}/v1
+
+  Authenticate with the vLLM API key:
+    Authorization: Bearer <api-key>
+{{- end }}
+
 ━━━ Troubleshooting ────────────────────────────────────────────────────────────
 
   Startup taking too long?  Check Blob CSI mount:

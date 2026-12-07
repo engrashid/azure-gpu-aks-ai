@@ -2,7 +2,7 @@ apiVersion: v2
 name: qwen-api
 description: Qwen2.5-7B-Instruct-AWQ inference via vLLM on AKS GPU (NC4as_T4_v3)
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "0.6.4"
 keywords:
   - llm

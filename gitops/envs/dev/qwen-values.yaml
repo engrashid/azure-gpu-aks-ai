@@ -33,6 +33,32 @@ ingress:
       hosts:
         - qwen.dev.internal
 
+# Machine-to-machine access: vLLM API key plus a private (Tailscale) Ingress
+# that intentionally skips oauth2-proxy. The secret is created by the Layer 2
+# workload-secrets Terraform module in the gpu-inference namespace.
+auth:
+  apiKeySecretName: qwen-api-key
+
+m2mIngress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+  hosts:
+    # Tailscale MagicDNS name for the vLLM API (or the private LB IP with an
+    # /etc/hosts entry when using a subnet router). Replace with the real
+    # Tailscale hostname during bring-up.
+    - host: "qwen-api.<tailnet>.ts.net"
+      paths:
+        - path: /
+          pathType: Prefix
+  # TLS: leave empty when Tailscale terminates TLS (MagicDNS + tailscale serve);
+  # otherwise add the internal-CA or Tailscale-issued certificate secret here.
+  tls: []
+
 replicaCount: 1
 
 keda:
