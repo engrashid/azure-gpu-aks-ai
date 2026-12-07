@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Upgraded the inference model to Qwen3-8B (AWQ) and the vLLM image to
+  `v0.8.5` (from `v0.6.4`); `--quantization` is now omitted so vLLM
+  auto-detects the compressed-tensors scheme of the official
+  `Qwen/Qwen3-8B-AWQ` checkpoint.
 - Architecture diagram redrawn in draw.io with official Azure icons
   (`docs/images/architecture.drawio` + PNG), replacing the Mermaid diagram in
   the README.

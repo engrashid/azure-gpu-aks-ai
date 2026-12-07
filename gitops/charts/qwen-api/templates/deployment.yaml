@@ -63,7 +63,9 @@ spec:
           # block it anyway).
           args:
             - "--model={{ .Values.storage.mountPath }}/{{ .Values.storage.modelSubPath }}"
+            {{- if .Values.model.quantization }}
             - "--quantization={{ .Values.model.quantization }}"
+            {{- end }}
             - "--max-model-len={{ .Values.model.maxModelLen }}"
             - "--gpu-memory-utilization={{ .Values.model.gpuMemoryUtilization }}"
             - "--tensor-parallel-size={{ .Values.model.tensorParallelSize }}"

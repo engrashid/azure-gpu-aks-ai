@@ -1,11 +1,11 @@
 # qwen-api Helm chart
 
-Deploys Qwen2.5-7B-Instruct-AWQ via vLLM on AKS GPU nodes (NC4as_T4_v3).
+Deploys Qwen3-8B-AWQ via vLLM on AKS GPU nodes (NC4as_T4_v3).
 
 | Component | Detail |
 |---|---|
-| Image | `vllm/vllm-openai:v0.6.4` |
-| Model | Qwen/Qwen2.5-7B-Instruct-AWQ (AWQ 4-bit, ~5 GiB) |
+| Image | `vllm/vllm-openai:v0.8.5` |
+| Model | Qwen/Qwen3-8B-AWQ (AWQ 4-bit, ~5 GiB) |
 | GPU | 1× NVIDIA T4 (16 GiB VRAM) |
 | API | OpenAI-compatible on port 8000 |
 | Auth | oauth2-proxy AAD OIDC via nginx auth_request |

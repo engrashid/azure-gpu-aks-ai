@@ -3,7 +3,7 @@
 [![CI](https://github.com/engrashid/azure-gpu-aks-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/engrashid/azure-gpu-aks-ai/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-A production-style, self-hosted LLM platform on Azure Kubernetes Service: **Qwen2.5-7B-Instruct (AWQ) served by vLLM on NVIDIA T4 GPUs**, fronted by an Entra ID–protected chat UI, deployed end-to-end with **layered Terraform + ArgoCD GitOps**, with all egress forced through Azure Firewall.
+A production-style, self-hosted LLM platform on Azure Kubernetes Service: **Qwen3-8B (AWQ) served by vLLM on NVIDIA T4 GPUs**, fronted by an Entra ID–protected chat UI, deployed end-to-end with **layered Terraform + ArgoCD GitOps**, with all egress forced through Azure Firewall.
 
 > Built as a hands-on reference for running private AI inference in a regulated-style environment: identity-first access, no public data-plane endpoints, policy-scanned IaC, and GPU cost control.
 
@@ -19,7 +19,7 @@ Editable source: [`docs/images/architecture.drawio`](docs/images/architecture.dr
 
 | Area | Implementation |
 |---|---|
-| **GPU inference** | vLLM `v0.6.4` (OpenAI-compatible API) serving Qwen2.5-7B-Instruct, AWQ 4-bit (~5 GiB) on a single T4 (16 GiB). Dedicated GPU node pool with `nvidia.com/gpu` taint, NVIDIA device plugin, autoscaling **0–2 nodes**. |
+| **GPU inference** | vLLM `v0.8.5` (OpenAI-compatible API) serving Qwen3-8B, AWQ 4-bit (~5 GiB) on a single T4 (16 GiB). Dedicated GPU node pool with `nvidia.com/gpu` taint, NVIDIA device plugin, autoscaling **0–2 nodes**. |
 | **Model storage** | Weights live in Blob Storage (Layer 1) and are mounted via the Blob CSI driver over a private endpoint — the cluster can be destroyed without re-downloading models. |
 | **Autoscaling** | KEDA `ScaledObject` for the inference deployment; cluster autoscaler on user and GPU pools. |
 | **GitOps** | ArgoCD app-of-apps with separate `platform` and `workloads` AppProjects. Platform: cert-manager, ingress-nginx, KEDA, oauth2-proxy, NVIDIA device plugin. Workloads: `qwen-api` and `open-webui` Helm charts (in-repo). |

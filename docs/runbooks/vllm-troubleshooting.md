@@ -205,7 +205,7 @@ from `volumeAttributes` when this value is set.
 ### Cause 3 — Image pull failure: Docker Hub CDN blocked
 
 ```
-Failed to pull image "vllm/vllm-openai:v0.6.4": failed to copy: Get
+Failed to pull image "vllm/vllm-openai:v0.8.5": failed to copy: Get
 "https://production.cloudflare.docker.com/...": EOF
 ```
 
@@ -229,11 +229,11 @@ terraform apply -target=module.networking -auto-approve
 
 ```
 huggingface_hub.errors.OfflineModeIsEnabled: Cannot reach
-https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-AWQ/resolve/main/config.json:
+https://huggingface.co/Qwen/Qwen3-8B-AWQ/resolve/main/config.json:
 offline mode is enabled.
 ```
 
-**Root cause:** When `--model` is a HuggingFace Hub ID (e.g. `Qwen/Qwen2.5-7B-Instruct-AWQ`),
+**Root cause:** When `--model` is a HuggingFace Hub ID (e.g. `Qwen/Qwen3-8B-AWQ`),
 vLLM checks HuggingFace Hub for `config.json` even when `TRANSFORMERS_OFFLINE=1` is set.
 This is a first-pass Hub connectivity check that precedes any local cache lookup.
 
@@ -243,7 +243,7 @@ approach cannot work offline regardless.
 **Fix:** Pass the local blob mount path directly as `--model`:
 
 ```
---model=/mnt/models/qwen2.5-7b-instruct-awq
+--model=/mnt/models/qwen3-8b-awq
 ```
 
 When a local filesystem path is passed, vLLM skips all Hub interactions and reads
@@ -260,7 +260,7 @@ kubectl get pod -n gpu-inference <pod-name> \
 ### Cause 2 — Model weights missing or wrong path
 
 ```
-OSError: [Errno 2] No such file or directory: '/mnt/models/qwen2.5-7b-instruct-awq'
+OSError: [Errno 2] No such file or directory: '/mnt/models/qwen3-8b-awq'
 ```
 
 **Diagnose:**
@@ -270,11 +270,11 @@ OSError: [Errno 2] No such file or directory: '/mnt/models/qwen2.5-7b-instruct-a
 az storage blob list \
   --account-name stqwenmodelsdev \
   --container-name model-weights \
-  --prefix qwen2.5-7b-instruct-awq/ \
+  --prefix qwen3-8b-awq/ \
   --output table | head -10
 
 # Check mount inside pod
-kubectl exec -n gpu-inference <pod-name> -- ls /mnt/models/qwen2.5-7b-instruct-awq/
+kubectl exec -n gpu-inference <pod-name> -- ls /mnt/models/qwen3-8b-awq/
 # Expected: config.json, *.safetensors, tokenizer.json, etc.
 ```
 

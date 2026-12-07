@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Upload Qwen2.5-7B-Instruct-AWQ model weights to Azure Blob Storage
+# Upload Qwen3-8B-AWQ model weights to Azure Blob Storage
 #
 # Downloads the model from Hugging Face and uploads it to the model-weights
 # container in the Layer 1 storage account. The blob path must match the
@@ -22,8 +22,8 @@
 set -euo pipefail
 
 # ── Configuration ──────────────────────────────────────────────────────────────
-HF_MODEL_ID="Qwen/Qwen2.5-7B-Instruct-AWQ"
-BLOB_SUBPATH="qwen2.5-7b-instruct-awq"        # must match storage.modelSubPath in values.yaml
+HF_MODEL_ID="Qwen/Qwen3-8B-AWQ"
+BLOB_SUBPATH="qwen3-8b-awq"        # must match storage.modelSubPath in values.yaml
 
 STORAGE_ACCOUNT="stqwenmodelsdev"
 CONTAINER="model-weights"
@@ -41,7 +41,7 @@ warn()    { echo -e "${YELLOW}[WARN ]${RESET} $*"; }
 die()     { echo -e "${RED}[FAIL ]${RESET} $*" >&2; exit 1; }
 
 echo ""
-echo "━━━ Qwen2.5-7B-Instruct-AWQ Model Upload ━━━"
+echo "━━━ Qwen3-8B-AWQ Model Upload ━━━"
 echo ""
 
 # ── Prerequisite checks ────────────────────────────────────────────────────────

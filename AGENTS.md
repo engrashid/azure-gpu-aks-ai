@@ -6,7 +6,7 @@ short, factual and in sync with CI. [`CLAUDE.md`](CLAUDE.md) points here.
 ## Project in one paragraph
 
 A private LLM inference platform on Azure Kubernetes Service: **vLLM** serving
-**Qwen2.5-7B-Instruct (AWQ)** on an NVIDIA **T4** GPU node pool (autoscaling
+**Qwen3-8B (AWQ)** on an NVIDIA **T4** GPU node pool (autoscaling
 0–2), scaled with **KEDA**, delivered by **ArgoCD** (app-of-apps), protected by
 **Entra ID** via **oauth2-proxy**, using **Workload Identity** for pod → Azure
 access, with all egress forced through **Azure Firewall**. Infrastructure is
