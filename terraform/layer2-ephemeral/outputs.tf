@@ -77,3 +77,11 @@ output "chat_ui_url" {
   description = "Public URL of the Open WebUI chat interface"
   value       = "https://chat.${var.public_domain}"
 }
+
+# ── Machine-to-machine access ─────────────────────────────────────────────────
+
+output "qwen_api_key" {
+  description = "vLLM API key for machine-to-machine (OpenAI-compatible) access. Retrieve with: terraform output -raw qwen_api_key"
+  sensitive   = true
+  value       = module.workload_secrets.qwen_api_key
+}

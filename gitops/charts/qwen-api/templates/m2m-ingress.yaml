@@ -1,0 +1,36 @@
+{{- if .Values.m2mIngress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "qwen-api.fullname" . }}-m2m
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "qwen-api.labels" . | nindent 4 }}
+  {{- with .Values.m2mIngress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.m2mIngress.className }}
+  ingressClassName: {{ .Values.m2mIngress.className }}
+  {{- end }}
+  {{- if .Values.m2mIngress.tls }}
+  tls:
+    {{- toYaml .Values.m2mIngress.tls | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range .Values.m2mIngress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
+            backend:
+              service:
+                name: {{ include "qwen-api.fullname" $ }}
+                port:
+                  number: {{ $.Values.service.port }}
+          {{- end }}
+    {{- end }}
+{{- end }}

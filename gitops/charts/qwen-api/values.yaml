@@ -51,6 +51,16 @@ serviceAccount:
   create: false
   name: vllm-sa
 
+# ── Machine-to-machine (API-key) auth ──────────────────────────────────────────
+auth:
+  # Name of a Kubernetes secret in the release namespace holding the vLLM API
+  # key (key: apiKeySecretKey). When set, vLLM requires an
+  # `Authorization: Bearer <key>` header on every /v1/* route; /health stays
+  # open for liveness/readiness probes. The secret is created by the Layer 2
+  # workload-secrets Terraform module and is never committed to git.
+  apiKeySecretName: ""
+  apiKeySecretKey: "api-key"
+
 # ── Model storage (Azure Blob CSI) ─────────────────────────────────────────────
 storage:
   csi:
@@ -186,6 +196,28 @@ ingress:
     - secretName: qwen-internal-tls
       hosts:
         - qwen.dev.internal
+
+# ── Machine-to-machine ingress (non-SSO, private network) ────────────────────
+# A second Ingress for OpenAI-compatible API consumers (OpenClaw, other
+# services) reachable over a private path such as Tailscale. It deliberately
+# omits the oauth2-proxy auth annotations used by the browser-facing ingress:
+# access is gated by (1) the private network and (2) the vLLM API key
+# (auth.apiKeySecretName). Opt-in: disabled by default, enabled per environment.
+m2mIngress:
+  enabled: false
+  className: nginx
+  annotations:
+    # Generous timeouts for streaming inference; no oauth2-proxy auth-url.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+  hosts:
+    - host: qwen-api.example.internal
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
 
 # ── KEDA autoscaling ───────────────────────────────────────────────────────────
 keda:
