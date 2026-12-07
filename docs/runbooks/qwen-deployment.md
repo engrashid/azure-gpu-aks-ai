@@ -1,6 +1,6 @@
 # Runbook: Qwen API Deployment
 
-Operating guide for `qwen-api` — Qwen2.5-7B-Instruct-AWQ served via vLLM
+Operating guide for `qwen-api` — Qwen3-8B-AWQ served via vLLM
 on `aks-qwen-dev`. After the ArgoCD bootstrap, this workload is entirely
 GitOps-managed from `gitops/workload-apps/qwen-api.yaml`.
 
@@ -11,7 +11,7 @@ GitOps-managed from `gitops/workload-apps/qwen-api.yaml`.
 | Requirement | How to verify |
 |---|---|
 | Platform layer deployed | `kubectl get applications -n argocd` shows ingress-nginx, cert-manager, KEDA as Healthy |
-| Model weights uploaded | `az storage blob list --account-name stqwenmodelsdev --container-name model-weights --prefix qwen2.5-7b-instruct-awq/ \| wc -l` → 38 blobs |
+| Model weights uploaded | `az storage blob list --account-name stqwenmodelsdev --container-name model-weights --prefix qwen3-8b-awq/ \| wc -l` → 38 blobs |
 | `storage.csi.accountKeySecretName` secret exists | `kubectl get secret azure-blob-csi-secret -n gpu-inference` |
 | `oauth2-proxy-creds` secret exists | `kubectl get secret oauth2-proxy-creds -n oauth2-proxy` |
 | Blob CSI driver enabled on cluster | `kubectl get pods -n kube-system -l app=csi-blob-node` → 1 pod per node |

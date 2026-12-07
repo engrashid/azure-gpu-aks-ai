@@ -70,7 +70,7 @@ flowchart LR
 | user | Standard_D2s_v3 | autoscale 1–3 | Platform apps, Open WebUI, oauth2-proxy |
 | gpu | Standard_NC4as_T4_v3 (1× T4 16 GiB) | autoscale **0–2** | vLLM only (`nvidia.com/gpu` taint, `gpu-type` label) |
 
-vLLM serves Qwen2.5-7B-Instruct AWQ (4-bit, ~5 GiB of weights) on a single T4.
+vLLM serves Qwen3-8B AWQ (4-bit, ~5 GiB of weights) on a single T4.
 Weights are mounted read-only from Blob Storage via the Blob CSI driver, so new
 GPU nodes start serving without downloading from Hugging Face.
 

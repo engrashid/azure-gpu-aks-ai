@@ -7,7 +7,7 @@
 image:
   repository: vllm/vllm-openai
   # Pin to an exact release. Check https://hub.docker.com/r/vllm/vllm-openai/tags
-  tag: v0.6.4
+  tag: v0.8.5
   pullPolicy: IfNotPresent
 
 # ── Replica count ──────────────────────────────────────────────────────────────
@@ -19,11 +19,12 @@ replicaCount: 1
 model:
   # HuggingFace model ID. Must match the directory name uploaded by the
   # model-upload script under storage.modelSubPath.
-  name: Qwen/Qwen2.5-7B-Instruct-AWQ
+  name: Qwen/Qwen3-8B-AWQ
 
-  # AWQ 4-bit quantization. ~5 GiB on disk, fits T4 16 GiB VRAM with
-  # ~10 GiB headroom for KV cache.
-  quantization: awq
+  # Quantization. Leave empty to let vLLM auto-detect the scheme declared in
+  # config.json — required for compressed-tensors checkpoints such as the
+  # official Qwen3-8B-AWQ. Set "awq" only for legacy llm-awq checkpoints.
+  quantization: ""
 
   # Maximum context window in tokens. 8192 is safe for T4 VRAM budget.
   # Increasing this raises KV cache memory usage linearly.
@@ -87,9 +88,9 @@ storage:
   mountPath: /mnt/models
 
   # Directory under mountPath where the model weights are stored.
-  # Must match the path used by the model-upload script (Prompt 9).
-  # Expected layout: /mnt/models/qwen2.5-7b-instruct-awq/
-  modelSubPath: qwen2.5-7b-instruct-awq
+  # Must match the path used by the model-upload script.
+  # Expected layout: /mnt/models/qwen3-8b-awq/
+  modelSubPath: qwen3-8b-awq
 
 # ── GPU scheduling ─────────────────────────────────────────────────────────────
 gpu:

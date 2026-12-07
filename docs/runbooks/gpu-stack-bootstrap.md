@@ -31,7 +31,7 @@ Internet → Azure Firewall (FQDN rules) → AKS Spoke VNet
 
 ```
 1. terraform apply (layer1)       → storage account, ACR, Key Vault, managed identities
-2. bash scripts/upload-model.sh   → upload Qwen2.5-7B-Instruct-AWQ weights to blob
+2. bash scripts/upload-model.sh   → upload Qwen3-8B-AWQ weights to blob
 3. terraform apply (layer2)       → AKS cluster, networking, firewall, ArgoCD
 4. bash scripts/import-argocd-state.sh → import existing ArgoCD resources into TF state
 5. kubectl: create manual secrets → azure-blob-csi-secret, oauth2-proxy-creds
@@ -159,7 +159,7 @@ nodeStageSecretRef:
 
 ```
 huggingface_hub.errors.OfflineModeIsEnabled: Cannot reach
-https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-AWQ/resolve/main/config.json:
+https://huggingface.co/Qwen/Qwen3-8B-AWQ/resolve/main/config.json:
 offline mode is enabled.
 ```
 
@@ -170,20 +170,20 @@ to Hub to resolve `config.json` even before checking the local `--download-dir`.
 Additionally, our upload script stores model weights flat in the blob container:
 
 ```
-model-weights/qwen2.5-7b-instruct-awq/config.json
-model-weights/qwen2.5-7b-instruct-awq/model-*.safetensors
+model-weights/qwen3-8b-awq/config.json
+model-weights/qwen3-8b-awq/model-*.safetensors
 ...
 ```
 
-This is NOT the HuggingFace cache directory format (`models--Qwen--Qwen2.5-7B-Instruct-AWQ/snapshots/<hash>/...`),
+This is NOT the HuggingFace cache directory format (`models--Qwen--Qwen3-8B-AWQ/snapshots/<hash>/...`),
 so the Hub ID approach would fail even if Hub were reachable.
 
 **Fix:** Changed `--model` arg in `gitops/charts/qwen-api/templates/deployment.yaml` from
 the Hub model ID to the local blob mount path:
 
 ```
-Before: --model=Qwen/Qwen2.5-7B-Instruct-AWQ --download-dir=/mnt/models/qwen2.5-7b-instruct-awq
-After:  --model=/mnt/models/qwen2.5-7b-instruct-awq
+Before: --model=Qwen/Qwen3-8B-AWQ --download-dir=/mnt/models/qwen3-8b-awq
+After:  --model=/mnt/models/qwen3-8b-awq
 ```
 
 When a local path is passed, vLLM reads `config.json` directly from disk with no Hub
@@ -196,7 +196,7 @@ connectivity required.
 **Symptom:**
 
 ```
-Failed to pull image "vllm/vllm-openai:v0.6.4": failed to copy:
+Failed to pull image "vllm/vllm-openai:v0.8.5": failed to copy:
 Get "https://production.cloudflare.docker.com/registry-v2/...": EOF
 ```
 
