@@ -22,7 +22,7 @@ variable "gitops_repo_url" {
 }
 
 variable "azdo_pat" {
-  description = "Personal Access Token with Code (Read) scope on the GitOps repository. Stored as a Kubernetes secret; never written to Terraform state in plaintext."
+  description = "Personal Access Token with Code (Read) scope on the GitOps repository. Stored as a Kubernetes secret; marked sensitive (stored in encrypted remote Terraform state)."
   type        = string
   sensitive   = true
 }
