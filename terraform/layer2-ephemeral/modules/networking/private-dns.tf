@@ -1,6 +1,6 @@
 locals {
   dns_zone_names = toset([
-    # "privatelink.azurecr.io",  # re-enable when ACR upgraded to Premium
+    "privatelink.azurecr.io",
     "privatelink.vaultcore.azure.net",
     "privatelink.blob.core.windows.net",
   ])

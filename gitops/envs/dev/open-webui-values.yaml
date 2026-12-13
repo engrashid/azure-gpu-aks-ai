@@ -1,9 +1,18 @@
 # open-webui dev environment overrides
-# Once staging cert validates, change certIssuer to letsencrypt-prod.
+#
+# Envoy Gateway's `SecurityPolicy` gates 100% of external access behind Entra ID
+# OIDC before traffic reaches Open WebUI. Authenticated tenant members get
+# isolated per-user chat history stored on the Managed Disk PVC.
 
-ingress:
-  certIssuer: letsencrypt-prod
+oidc:
+  enabled: true
 
 extraEnv:
+  WEBUI_NAME: "Qwen Chat"
+  ENABLE_OLLAMA_API: "false"
+  ENABLE_OPENAI_API: "true"
+  WEBUI_AUTH: "true"
   ENABLE_SIGNUP: "true"
-  DEFAULT_USER_ROLE: "pending"
+  DEFAULT_USER_ROLE: "user"
+  DEFAULT_MODELS: "qwen"
+  AIOHTTP_CLIENT_TIMEOUT: "660"

@@ -6,7 +6,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 
 TF_DIRS := terraform/layer1-persistent terraform/layer1-persistent/bootstrap terraform/layer2-ephemeral
-CHARTS  := qwen-api open-webui
+CHARTS  := app-of-apps gateway-config qwen-api open-webui
 
 CHECKOV_VERSION      := 3.4.3
 YAMLLINT_VERSION     := 1.38.0
@@ -39,7 +39,13 @@ tflint: ## tflint (recursive)
 checkov: ## Checkov policy scan using .checkov.yaml
 	uvx --from checkov==$(CHECKOV_VERSION) checkov -d terraform --config-file .checkov.yaml --framework terraform --compact --quiet
 
-helm: ## helm lint + template for both charts (defaults and dev values)
+helm: ## helm lint + template for all in-repo charts (defaults and dev values)
+	helm lint gitops/charts/app-of-apps
+	helm lint gitops/charts/app-of-apps -f gitops/envs/dev/app-of-apps-values.yaml
+	helm template ci gitops/charts/app-of-apps -f gitops/envs/dev/app-of-apps-values.yaml >/dev/null
+	helm lint gitops/charts/gateway-config
+	helm lint gitops/charts/gateway-config -f gitops/envs/dev/gateway-config-values.yaml
+	helm template ci gitops/charts/gateway-config -f gitops/envs/dev/gateway-config-values.yaml >/dev/null
 	helm lint gitops/charts/qwen-api
 	helm lint gitops/charts/qwen-api -f gitops/envs/dev/qwen-values.yaml
 	helm template ci gitops/charts/qwen-api -f gitops/envs/dev/qwen-values.yaml >/dev/null

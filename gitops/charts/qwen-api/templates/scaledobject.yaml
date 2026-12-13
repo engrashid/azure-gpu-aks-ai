@@ -1,4 +1,6 @@
-{{- if .Values.keda.enabled }}
+{{- if and .Values.keda.enabled (not .Values.keda.scaleToZero.enabled) }}
+# Warm-baseline mode (1 -> N replicas): scales on vLLM waiting request queue
+# depth and GPU KV-cache utilization scraped by Prometheus (never host CPU).
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:
@@ -6,25 +8,26 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "qwen-api.labels" . | nindent 4 }}
-    scaledobject.keda.sh/name: {{ include "qwen-api.fullname" . }}
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
     name: {{ include "qwen-api.fullname" . }}
-
-  # minReplicaCount: 0 enables scale-to-zero. First request after idle will
-  # trigger a cold start (GPU node provision + model load: ~3–10 min).
-  minReplicaCount: {{ .Values.keda.minReplicaCount }}
+  minReplicaCount: {{ max 1 (int .Values.keda.minReplicaCount) }}
   maxReplicaCount: {{ .Values.keda.maxReplicaCount }}
-
-  # Seconds between trigger evaluations.
   pollingInterval: {{ .Values.keda.pollingInterval }}
-
-  # Seconds of inactivity before scaling down to minReplicaCount.
-  # 600s (10 min) prevents thrashing on bursty inference workloads.
   cooldownPeriod: {{ .Values.keda.cooldownPeriod }}
-
   triggers:
-    {{- toYaml .Values.keda.triggers | nindent 4 }}
+    - type: prometheus
+      metadata:
+        serverAddress: {{ .Values.keda.prometheusAddress | quote }}
+        metricName: vllm_num_requests_waiting
+        query: {{ printf "sum(vllm:num_requests_waiting{namespace=%q})" .Release.Namespace | quote }}
+        threshold: {{ .Values.keda.waitingQueueThreshold | quote }}
+    - type: prometheus
+      metadata:
+        serverAddress: {{ .Values.keda.prometheusAddress | quote }}
+        metricName: vllm_gpu_cache_usage_perc
+        query: {{ printf "avg(vllm:gpu_cache_usage_perc{namespace=%q})" .Release.Namespace | quote }}
+        threshold: {{ .Values.keda.kvCacheUsageThreshold | quote }}
 {{- end }}

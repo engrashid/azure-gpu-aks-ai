@@ -1,0 +1,49 @@
+{{- if .Values.gateway.enabled }}
+# Private M2M Gateway API route attached to `internal-gateway` (10.1.1.100).
+# When scale-to-zero is enabled, traffic flows through the KEDA HTTP interceptor
+# (permitted by `ReferenceGrant` in `keda`) so private API callers wake the GPU
+# node pool on demand; vLLM still enforces `Authorization: Bearer <qwen-api-key>`.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ include "qwen-api.fullname" . }}-m2m
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "qwen-api.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ .Values.gateway.parentGatewayName }}
+      namespace: {{ .Values.gateway.parentGatewayNamespace }}
+  hostnames:
+    - {{ .Values.gateway.m2mHost | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        {{- if and .Values.keda.enabled .Values.keda.scaleToZero.enabled }}
+        - name: {{ .Values.keda.scaleToZero.interceptorService }}
+          namespace: {{ .Values.keda.scaleToZero.interceptorNamespace }}
+          port: {{ .Values.keda.scaleToZero.interceptorPort }}
+        {{- else }}
+        - name: {{ include "qwen-api.fullname" . }}
+          port: {{ .Values.service.port }}
+        {{- end }}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: {{ include "qwen-api.fullname" . }}-streaming
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "qwen-api.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ include "qwen-api.fullname" . }}-m2m
+  timeout:
+    http:
+      requestTimeout: {{ .Values.gateway.requestTimeout }}
+{{- end }}

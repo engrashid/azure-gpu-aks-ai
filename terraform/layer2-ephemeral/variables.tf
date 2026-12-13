@@ -6,11 +6,11 @@ variable "subscription_id" {
 }
 
 variable "tenant_id" {
-  description = "Azure AD tenant ID"
+  description = "Azure Entra ID tenant ID"
   type        = string
 }
 
-# ── Placement ──────────────────────────────────────────────────────────────────
+# ── Placement & naming ─────────────────────────────────────────────────────────
 
 variable "location" {
   description = "Azure region for all resources"
@@ -30,16 +30,41 @@ variable "prefix" {
   default     = "qwen"
 }
 
+variable "unique_suffix" {
+  description = "Optional lowercase alphanumeric suffix (0–8 chars) matching Layer 1 bootstrap unique_suffix for the tfstate storage account"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^[a-z0-9]{0,8}$", var.unique_suffix))
+    error_message = "unique_suffix must be 0–8 lowercase alphanumeric characters."
+  }
+}
+
 variable "cost_center" {
   description = "Cost-center value for the cost_center tag"
   type        = string
   default     = "experimental"
 }
 
+# ── Layer 1 remote state overrides (optional) ──────────────────────────────────
+
+variable "state_resource_group_name" {
+  description = "Override Layer 1 state resource group name (defaults to rg-<prefix>-persistent-<environment>)"
+  type        = string
+  default     = ""
+}
+
+variable "state_storage_account_name" {
+  description = "Override Layer 1 state storage account name (defaults to st<prefix>tfstate<environment><unique_suffix>)"
+  type        = string
+  default     = ""
+}
+
 # ── AKS ────────────────────────────────────────────────────────────────────────
 
 variable "kubernetes_version" {
-  description = "Kubernetes control-plane version (e.g. '1.32')"
+  description = "Kubernetes control-plane version (e.g. '1.35')"
   type        = string
   default     = "1.35"
 }
@@ -50,23 +75,19 @@ variable "gpu_zone" {
   default     = "1"
 }
 
+variable "bastion_enabled" {
+  description = "Deploy Azure Bastion Standard host in the hub VNet"
+  type        = bool
+  default     = false
+}
+
 # ── API server IP allowlist ────────────────────────────────────────────────────
 
 variable "api_server_authorized_ip_ranges" {
   description = <<-EOT
     CIDR ranges allowed to reach the public AKS API server.
-    MUST include every developer's laptop public IP as a /32.
-
-    Find your current IP:
-      curl -s https://api.ipify.org
-
-    To update without a full apply (emergency):
-      az aks update \
-        --resource-group rg-qwen-ephemeral-dev \
-        --name aks-qwen-dev \
-        --api-server-authorized-ip-ranges "1.2.3.4/32,5.6.7.8/32"
-
-    Normal update path: change this variable and run terraform apply.
+    MUST include every operator's current public IP as a /32.
+    Find yours: curl -s https://api.ipify.org
   EOT
   type        = list(string)
 
@@ -76,14 +97,12 @@ variable "api_server_authorized_ip_ranges" {
   }
 }
 
-# ── Observability ──────────────────────────────────────────────────────────────
-
-# ── ArgoCD ─────────────────────────────────────────────────────────────────────
+# ── GitOps / ArgoCD ────────────────────────────────────────────────────────────
 
 variable "argocd_enabled" {
-  description = "Install and manage ArgoCD via Terraform. Set false on a first apply (cluster does not exist yet), then true once the cluster is up."
+  description = "Provision Kubernetes namespaces, Workload Identity SA, secrets, ArgoCD, and the root app-of-apps in a single apply."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "argocd_chart_version" {
@@ -95,30 +114,48 @@ variable "argocd_chart_version" {
 variable "gitops_repo_url" {
   description = "HTTPS URL of the GitOps repository ArgoCD will clone."
   type        = string
-  default     = ""
+  default     = "https://github.com/engrashid/azure-gpu-aks-ai.git"
+}
+
+variable "gitops_target_revision" {
+  description = "Git branch, tag, or commit SHA ArgoCD reconciles."
+  type        = string
+  default     = "main"
 }
 
 variable "azdo_pat" {
-  description = "Azure DevOps / GitHub PAT with Code (Read) scope on the GitOps repo. Sensitive."
+  description = "GitHub / Azure DevOps PAT with Read scope for private GitOps repos. Leave empty for public repos."
   type        = string
   sensitive   = true
   default     = ""
 }
 
-# ── Public endpoints & Entra ID app ───────────────────────────────────────────
+# ── Gateway API endpoints & Entra ID OIDC app ──────────────────────────────────
 
 variable "public_domain" {
-  description = "Public DNS zone for the chat UI and ArgoCD (chat.<domain>, argocd.<domain>). Must match the hosts in gitops/."
+  description = "Public DNS zone for the chat UI (chat.<domain>)."
   type        = string
   default     = "example.com"
 }
 
-variable "oauth2_proxy_client_id" {
-  description = "Client (application) ID of the Entra ID app registration used by oauth2-proxy."
+variable "acme_email" {
+  description = "Contact e-mail for Let's Encrypt ACME certificate notifications."
+  type        = string
+  default     = "admin@example.com"
+}
+
+variable "m2m_hostname" {
+  description = "Private / Tailscale hostname routed to vLLM on Envoy Gateway's internal LoadBalancer (10.1.1.100)."
+  type        = string
+  default     = "qwen.dev.internal"
+}
+
+variable "entra_oidc_client_id" {
+  description = "Client (application) ID of the Entra ID app registration enforced by Envoy Gateway SecurityPolicy."
   type        = string
 }
 
-variable "oauth2_proxy_app_object_id" {
-  description = "Object ID of the same Entra ID app registration (used to rotate its client secret)."
+variable "entra_oidc_app_object_id" {
+  description = "Object ID of the Entra ID app registration (used by Terraform to generate the OIDC client secret)."
   type        = string
 }

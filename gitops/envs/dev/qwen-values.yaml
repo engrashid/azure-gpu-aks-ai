@@ -1,82 +1,20 @@
 # qwen-api dev environment overrides
 #
-# Only values that differ from gitops/charts/qwen-api/values.yaml are set here.
-# ─────────────────────────────────────────────────────────────────────────────
-#
-# REQUIRED — set storage.csi.clientID before deploying:
-#
-#   cd terraform/layer1-persistent
-#   terraform output -raw vllm_identity_client_id
-#
-# Paste the UUID output below. This is the client ID of the vLLM
-# user-assigned managed identity that has Storage Blob Data Reader on
-# the model storage account. Not a secret — it is safe to commit.
-# ─────────────────────────────────────────────────────────────────────────────
+# Cluster-specific values (ACR login server, model storage account name,
+# persistent RG, Workload Identity clientID/tenantID, and m2mHost) are
+# injected automatically at runtime by ArgoCD `app-of-apps` from Terraform
+# outputs — no manual edits required.
 
-storage:
-  csi:
-    clientID: "<vllm-identity-client-id>"
-    # Secret created manually: kubectl create secret generic azure-blob-csi-secret
-    # -n gpu-inference --from-literal=azurestorageaccountname=stqwenmodelsdev
-    # --from-literal=azurestorageaccountkey=<key>
-    # Bypasses listKeys management-plane call (vLLM identity has data-plane only).
-    accountKeySecretName: "azure-blob-csi-secret"
+replicaCount: 0
 
-ingress:
-  hosts:
-    - host: qwen.dev.internal
-      paths:
-        - path: /
-          pathType: Prefix
-  tls:
-    - secretName: qwen-internal-tls
-      hosts:
-        - qwen.dev.internal
-
-# Machine-to-machine access: vLLM API key plus a private (Tailscale) Ingress
-# that intentionally skips oauth2-proxy. The secret is created by the Layer 2
-# workload-secrets Terraform module in the gpu-inference namespace.
 auth:
   apiKeySecretName: qwen-api-key
 
-m2mIngress:
-  enabled: true
-  className: nginx
-  annotations:
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
-    nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
-    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
-    nginx.ingress.kubernetes.io/proxy-buffering: "off"
-  hosts:
-    # Tailscale MagicDNS name for the vLLM API (or the private LB IP with an
-    # /etc/hosts entry when using a subnet router). Replace with the real
-    # Tailscale hostname during bring-up.
-    - host: "qwen-api.<tailnet>.ts.net"
-      paths:
-        - path: /
-          pathType: Prefix
-  # TLS: leave empty when Tailscale terminates TLS (MagicDNS + tailscale serve);
-  # otherwise add the internal-CA or Tailscale-issued certificate secret here.
-  tls: []
-
-replicaCount: 1
-
 keda:
   enabled: true
-  # KEDA rejects CPU trigger + minReplicaCount=0 (CPU metrics unavailable at 0 pods).
-  # Set to 1 until an external metric (HTTP/Prometheus) replaces the CPU trigger.
-  minReplicaCount: 1
+  scaleToZero:
+    enabled: true
+  minReplicaCount: 0
   maxReplicaCount: 2
   cooldownPeriod: 600
-
-# Dev: reduce startup budget slightly — node is often already warm
-# after first deployment. Revert to 40 if the node pool scales to zero.
-probes:
-  startupProbe:
-    httpGet:
-      path: /health
-      port: 8000
-    initialDelaySeconds: 60
-    periodSeconds: 15
-    timeoutSeconds: 10
-    failureThreshold: 40
+  targetConcurrency: 4

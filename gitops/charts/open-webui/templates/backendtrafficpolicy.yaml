@@ -1,0 +1,19 @@
+{{- if .Values.gateway.enabled }}
+# 660s streaming timeout covers cold-start GPU node wake-up (0 -> 1) plus
+# long-running Server-Sent Event token completions.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: {{ include "open-webui.fullname" . }}-streaming
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "open-webui.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ include "open-webui.fullname" . }}
+  timeout:
+    http:
+      requestTimeout: {{ .Values.gateway.requestTimeout }}
+{{- end }}

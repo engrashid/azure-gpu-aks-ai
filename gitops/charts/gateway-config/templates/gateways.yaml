@@ -1,0 +1,102 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy-public
+  labels:
+    app.kubernetes.io/part-of: platform
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: public-envoy-proxy
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy-internal
+  labels:
+    app.kubernetes.io/part-of: platform
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: internal-envoy-proxy
+    namespace: {{ .Release.Namespace }}
+---
+# ── Public Gateway (Entra ID–protected Open WebUI on chat.<publicDomain>) ─────
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: public-gateway
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: platform
+  annotations:
+    cert-manager.io/cluster-issuer: {{ .Values.certIssuer | quote }}
+spec:
+  gatewayClassName: envoy-public
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: "chat.{{ .Values.publicDomain }}"
+      allowedRoutes:
+        namespaces:
+          from: All
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: "chat.{{ .Values.publicDomain }}"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: chat-public-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: ai-chat
+---
+# ── Internal Gateway (Private VNet / Tailscale M2M OpenAI-compatible API) ─────
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: internal-gateway
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: platform
+  annotations:
+    cert-manager.io/cluster-issuer: internal-ca-issuer
+spec:
+  gatewayClassName: envoy-internal
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: {{ .Values.m2mHost | quote }}
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: gpu-inference
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: {{ .Values.m2mHost | quote }}
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: qwen-m2m-internal-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: gpu-inference

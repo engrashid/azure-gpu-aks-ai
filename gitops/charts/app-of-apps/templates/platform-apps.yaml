@@ -1,0 +1,386 @@
+# ── Wave -1: Envoy Gateway (installs Gateway API v1.2.1 CRDs before cert-manager) ──
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: envoy-gateway
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: docker.io/envoyproxy
+      chart: gateway-helm
+      targetRevision: "v1.3.2"
+      helm:
+        releaseName: envoy-gateway
+        valueFiles:
+          - $values/gitops/envs/dev/envoy-gateway-values.yaml
+        valuesObject:
+          deployment:
+            envoyGateway:
+              image:
+                repository: "{{ .Values.acrLoginServer }}/envoyproxy/gateway"
+                tag: "v1.3.2"
+    - repoURL: {{ .Values.gitopsRepoUrl | quote }}
+      ref: values
+      targetRevision: {{ .Values.targetRevision | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: envoy-gateway-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
+---
+# ── Wave 0: cert-manager (with --enable-gateway-api) ──────────────────────────
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: https://charts.jetstack.io
+      chart: cert-manager
+      targetRevision: "v1.16.3"
+      helm:
+        releaseName: cert-manager
+        valueFiles:
+          - $values/gitops/envs/dev/cert-manager-values.yaml
+        valuesObject:
+          image:
+            repository: "{{ .Values.acrLoginServer }}/jetstack/cert-manager-controller"
+            tag: "v1.16.3"
+          webhook:
+            image:
+              repository: "{{ .Values.acrLoginServer }}/jetstack/cert-manager-webhook"
+              tag: "v1.16.3"
+          cainjector:
+            image:
+              repository: "{{ .Values.acrLoginServer }}/jetstack/cert-manager-cainjector"
+              tag: "v1.16.3"
+          acmesolver:
+            image:
+              repository: "{{ .Values.acrLoginServer }}/jetstack/cert-manager-acmesolver"
+              tag: "v1.16.3"
+          startupapicheck:
+            image:
+              repository: "{{ .Values.acrLoginServer }}/jetstack/cert-manager-startupapicheck"
+              tag: "v1.16.3"
+    - repoURL: {{ .Values.gitopsRepoUrl | quote }}
+      ref: values
+      targetRevision: {{ .Values.targetRevision | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
+  ignoreDifferences:
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      jqPathExpressions:
+        - .webhooks[].clientConfig.caBundle
+        - .webhooks[].namespaceSelector.matchExpressions
+---
+# ── Wave 1: Prometheus (scrapes vLLM queue/KV-cache metrics via ServiceMonitor) ──
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prometheus
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      targetRevision: "69.8.2"
+      helm:
+        releaseName: prometheus
+        valueFiles:
+          - $values/gitops/envs/dev/prometheus-values.yaml
+        valuesObject:
+          prometheusOperator:
+            image:
+              registry: {{ .Values.acrLoginServer | quote }}
+              repository: prometheus-operator/prometheus-operator
+              tag: "v0.80.1"
+            prometheusConfigReloader:
+              image:
+                registry: {{ .Values.acrLoginServer | quote }}
+                repository: prometheus-operator/prometheus-config-reloader
+                tag: "v0.80.1"
+          prometheus:
+            prometheusSpec:
+              image:
+                registry: {{ .Values.acrLoginServer | quote }}
+                repository: prometheus/prometheus
+                tag: "v3.2.1"
+    - repoURL: {{ .Values.gitopsRepoUrl | quote }}
+      ref: values
+      targetRevision: {{ .Values.targetRevision | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
+---
+# ── Wave 1: KEDA core ─────────────────────────────────────────────────────────
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: keda
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: https://kedacore.github.io/charts
+      chart: keda
+      targetRevision: "2.15.1"
+      helm:
+        releaseName: keda
+        valueFiles:
+          - $values/gitops/envs/dev/keda-values.yaml
+        valuesObject:
+          image:
+            keda:
+              registry: {{ .Values.acrLoginServer | quote }}
+              repository: kedacore/keda
+              tag: "2.15.1"
+            metricsApiServer:
+              registry: {{ .Values.acrLoginServer | quote }}
+              repository: kedacore/keda-metrics-apiserver
+              tag: "2.15.1"
+            webhooks:
+              registry: {{ .Values.acrLoginServer | quote }}
+              repository: kedacore/keda-admission-webhooks
+              tag: "2.15.1"
+    - repoURL: {{ .Values.gitopsRepoUrl | quote }}
+      ref: values
+      targetRevision: {{ .Values.targetRevision | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: keda
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
+  ignoreDifferences:
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      jqPathExpressions:
+        - .webhooks[].clientConfig.caBundle
+        - .webhooks[].namespaceSelector.matchExpressions
+---
+# ── Wave 1: NVIDIA device plugin ──────────────────────────────────────────────
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: nvidia-device-plugin
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: https://nvidia.github.io/k8s-device-plugin
+      chart: nvidia-device-plugin
+      targetRevision: "0.17.0"
+      helm:
+        releaseName: nvidia-device-plugin
+        valuesObject:
+          tolerations:
+            - key: nvidia.com/gpu
+              operator: Exists
+              effect: NoSchedule
+            - key: CriticalAddonsOnly
+              operator: Exists
+          nodeSelector:
+            accelerator: nvidia
+          priorityClassName: system-node-critical
+          failOnInitError: "false"
+          image:
+            repository: "{{ .Values.acrLoginServer }}/nvidia/k8s-device-plugin"
+            tag: "v0.17.0"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
+---
+# ── Wave 2: KEDA HTTP Add-on (buffers/wakes cold 0 -> 1 GPU requests) ─────────
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: keda-http-addon
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: https://kedacore.github.io/charts
+      chart: keda-add-ons-http
+      targetRevision: "0.9.0"
+      helm:
+        releaseName: keda-add-ons-http
+        valueFiles:
+          - $values/gitops/envs/dev/keda-http-addon-values.yaml
+        valuesObject:
+          images:
+            operator: "{{ .Values.acrLoginServer }}/kedacore/http-add-on-operator"
+            interceptor: "{{ .Values.acrLoginServer }}/kedacore/http-add-on-interceptor"
+            scaler: "{{ .Values.acrLoginServer }}/kedacore/http-add-on-scaler"
+            tag: "0.9.0"
+    - repoURL: {{ .Values.gitopsRepoUrl | quote }}
+      ref: values
+      targetRevision: {{ .Values.targetRevision | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: keda
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
+---
+# ── Wave 2: Gateway Config (EnvoyProxy, Gateways, ClusterIssuers, HTTPS 301) ──
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gateway-config
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  source:
+    repoURL: {{ .Values.gitopsRepoUrl | quote }}
+    targetRevision: {{ .Values.targetRevision | quote }}
+    path: gitops/charts/gateway-config
+    helm:
+      releaseName: gateway-config
+      valueFiles:
+        - ../../envs/dev/gateway-config-values.yaml
+      valuesObject:
+        publicDomain: {{ .Values.publicDomain | quote }}
+        acmeEmail: {{ .Values.acmeEmail | quote }}
+        m2mHost: {{ .Values.m2mHost | quote }}
+        envoyImage:
+          repository: "{{ .Values.acrLoginServer }}/envoyproxy/envoy"
+          tag: "distroless-v1.33.2"
+        azure:
+          ephemeralResourceGroup: {{ .Values.ephemeralRgName | quote }}
+          gatewayPublicIpName: {{ .Values.gatewayPipName | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: envoy-gateway-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 5m

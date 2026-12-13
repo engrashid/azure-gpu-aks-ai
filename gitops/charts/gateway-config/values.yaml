@@ -1,0 +1,36 @@
+# Default values for gateway-config (overridden at runtime via app-of-apps valuesObject)
+
+publicDomain: "example.com"
+acmeEmail: "admin@example.com"
+certIssuer: "letsencrypt-prod"
+m2mHost: "qwen.dev.internal"
+
+envoyImage:
+  repository: "acrqwendev0000.azurecr.io/envoyproxy/envoy"
+  tag: "distroless-v1.33.2"
+
+publicProxy:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+internalProxy:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+
+azure:
+  ephemeralResourceGroup: "rg-qwen-ephemeral-dev"
+  gatewayPublicIpName: "pip-gw-qwen-dev"
+  internalSubnetName: "aks-subnet"
+  internalGatewayIp: "10.1.1.100"

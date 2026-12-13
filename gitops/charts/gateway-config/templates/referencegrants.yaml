@@ -1,0 +1,19 @@
+# Allows `qwen-api`'s M2M HTTPRoute (in `gpu-inference`) to forward requests
+# through the KEDA HTTP Add-on interceptor Service (in `keda`) so private M2M
+# API calls wake the GPU pool from 0 -> 1 pods on demand.
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: allow-gpu-inference-to-keda-interceptor
+  namespace: keda
+  labels:
+    app.kubernetes.io/part-of: platform
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: gpu-inference
+  to:
+    - group: ""
+      kind: Service
+      name: keda-add-ons-http-interceptor-proxy

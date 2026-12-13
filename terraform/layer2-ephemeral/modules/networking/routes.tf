@@ -31,17 +31,6 @@ resource "azurerm_route" "pe_subnet_local" {
   next_hop_type       = "VnetLocal"
 }
 
-# App Gateway probes reach AKS nodes and nginx LB via VNet-direct routing.
-# Without this, response traffic from AKS nodes hairpins through the Firewall
-# which has no rule for AKS→AGW subnet traffic, causing probe timeouts.
-resource "azurerm_route" "appgw_subnet_local" {
-  name                = "appgw-subnet-local"
-  resource_group_name = var.resource_group_name
-  route_table_name    = azurerm_route_table.aks.name
-  address_prefix      = local.spoke_appgw_subnet_cidr
-  next_hop_type       = "VnetLocal"
-}
-
 resource "azurerm_subnet_route_table_association" "aks" {
   subnet_id      = azurerm_subnet.aks.id
   route_table_id = azurerm_route_table.aks.id

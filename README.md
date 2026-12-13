@@ -3,15 +3,15 @@
 [![CI](https://github.com/engrashid/azure-gpu-aks-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/engrashid/azure-gpu-aks-ai/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-A production-style, self-hosted LLM platform on Azure Kubernetes Service: **Qwen3-8B (AWQ) served by vLLM on NVIDIA T4 GPUs**, fronted by an Entra ID–protected chat UI, deployed end-to-end with **layered Terraform + ArgoCD GitOps**, with all egress forced through Azure Firewall.
+A production-ready, spin-and-ready self-hosted LLM platform on Azure Kubernetes Service: **Qwen3-8B (AWQ) served by vLLM on NVIDIA T4 GPUs**, fronted by an **Envoy Gateway (Gateway API)** edge with native **Entra ID OIDC**, **true 0–2 GPU scale-to-zero** via **KEDA HTTP Add-on + Prometheus**, keyless **Workload Identity** storage mounts, private **ACR Premium** image mirroring, and zero-wildcard-CDN **Azure Firewall** egress lockdown.
 
-> Built as a hands-on reference for running private AI inference in a regulated-style environment: identity-first access, no public data-plane endpoints, policy-scanned IaC, and GPU cost control.
+> Built for running private AI inference in regulated environments: identity-first access, zero shared storage keys, private endpoints for ACR/Key Vault/Blob, policy-scanned IaC, and \$0 idle GPU compute.
 
 ---
 
 ## Architecture
 
-![Architecture: vLLM on an AKS T4 GPU pool behind Application Gateway and oauth2-proxy, egress through Azure Firewall, two-layer Terraform](docs/images/architecture.png)
+![Architecture diagram](docs/images/architecture.png)
 
 Editable source: [`docs/images/architecture.drawio`](docs/images/architecture.drawio) (open in [diagrams.net](https://app.diagrams.net)). Design details: [docs/architecture.md](docs/architecture.md).
 
@@ -19,42 +19,34 @@ Editable source: [`docs/images/architecture.drawio`](docs/images/architecture.dr
 
 | Area | Implementation |
 |---|---|
-| **GPU inference** | vLLM `v0.8.5` (OpenAI-compatible API) serving Qwen3-8B, AWQ 4-bit (~5 GiB) on a single T4 (16 GiB). Dedicated GPU node pool with `nvidia.com/gpu` taint, NVIDIA device plugin, autoscaling **0–2 nodes**. |
-| **Model storage** | Weights live in Blob Storage (Layer 1) and are mounted via the Blob CSI driver over a private endpoint — the cluster can be destroyed without re-downloading models. |
-| **Autoscaling** | KEDA `ScaledObject` for the inference deployment; cluster autoscaler on user and GPU pools. |
-| **GitOps** | ArgoCD app-of-apps with separate `platform` and `workloads` AppProjects. Platform: cert-manager, ingress-nginx, KEDA, oauth2-proxy, NVIDIA device plugin. Workloads: `qwen-api` and `open-webui` Helm charts (in-repo). |
-| **Identity & access** | Entra ID–integrated AKS RBAC with local accounts disabled; Entra groups managed in Terraform; oauth2-proxy (OIDC) in front of the chat UI; **Workload Identity** (federated credential) for pod → Azure access — no static cloud credentials in the cluster. |
-| **Network security** | Hub-spoke VNets, `outbound_type = userDefinedRouting` so **all egress goes through Azure Firewall** with an explicit FQDN allow-list (AKS, MCR, Hugging Face, Let's Encrypt, …). Private endpoints + private DNS for ACR, Key Vault and Storage. Calico NetworkPolicies and PodDisruptionBudgets on the inference workload. API server restricted to authorized IP ranges. |
-| **Observability** | Log Analytics (diagnostic settings for AKS) and Azure Managed Grafana. |
-| **IaC quality** | CI on every PR: `terraform fmt`/`validate`, TFLint, Checkov (`.checkov.yaml` documents every skipped check and why), Helm lint/template, yamllint, markdownlint, link check and gitleaks. Pinned provider (lock files), chart, image and action versions. |
+| **GPU inference** | vLLM `v0.8.5` (OpenAI-compatible API) serving Qwen3-8B, AWQ 4-bit (~5 GiB) on a single T4 (16 GiB). Dedicated GPU node pool with `nvidia.com/gpu` taint and **0–2 node** autoscaling. |
+| **Gateway API & SSO** | **Envoy Gateway `v1.3.2`** (`Gateway`, `HTTPRoute`, `SecurityPolicy`, `BackendTrafficPolicy`) replacing retired `ingress-nginx`, Application Gateway/AGIC, and `oauth2-proxy`. Public listener enforces **Entra ID OIDC** + Let's Encrypt TLS (`cert-manager` Gateway HTTP-01); private internal LB (`10.1.1.100`) serves Bearer-authenticated M2M API traffic. |
+| **True 0–2 scale-to-zero** | **KEDA HTTP Add-on** (`HTTPScaledObject`, 660s cold-start buffer) wakes vLLM `0 -> 1` on demand (so idle GPU cost drops to **\$0**) and scales `1 -> 2` on concurrent streaming load; **Prometheus** scrapes vLLM `/metrics` (`ServiceMonitor`) for queue depth and KV-cache telemetry. |
+| **Keyless storage & ACR** | Shared access keys are disabled (`shared_access_key_enabled = false`) on all storage accounts. BlobFuse2 mounts model weights over Private Endpoint using **Workload Identity** OAuth tokens. All container images are mirrored into **ACR Premium** (`scripts/mirror-images.sh`) and pulled privately over `pe-acr`. |
+| **Zero-touch GitOps** | Single-apply Layer 2 installs ArgoCD and injects live cluster outputs (ACR, storage, Workload Identity IDs, domain, Entra OIDC IDs) into an `app-of-apps` Helm chart — **zero manual edits** to `gitops/` YAML files across forks or subscriptions. |
+| **Network security** | Hub-spoke VNets, `outbound_type = userDefinedRouting` through **Azure Firewall** with wildcard public cloud-storage CDNs (`*.amazonaws.com`, `*.cloudfront.net`, `*.r2.cloudflarestorage.com`) removed. Private Endpoints + Private DNS for ACR, Key Vault, and Blob Storage (`10.1.3.0/24`). Calico NetworkPolicies and PDBs on inference pods. |
+| **IaC quality** | CI on every PR: `terraform fmt`/`validate`, TFLint, Checkov, Helm lint/template across all 4 charts, yamllint, markdownlint, offline link check, and gitleaks. |
 
 ## Two-layer Terraform: why
 
-GPU clusters are expensive to leave running. The infrastructure is split by lifecycle:
-
 | Layer | Contents | Lifecycle |
 |---|---|---|
-| `terraform/layer1-persistent` | Remote state, ACR, Key Vault, model-weights storage, managed identity, Entra groups | Created once, rarely changes |
-| `terraform/layer2-ephemeral` | Hub-spoke network, Azure Firewall, App Gateway, AKS + GPU pool, monitoring, ArgoCD, workload secrets | **Destroy when idle, recreate in one apply** |
-
-Layer 2 reads Layer 1 through `terraform_remote_state`, so tearing down the expensive part never loses images, models, secrets or identities. ArgoCD then reconciles every workload back from Git.
+| `terraform/layer1-persistent` | Remote state, ACR Premium, Key Vault, keyless model-weights storage, vLLM managed identity, Entra groups | Created once, rarely changes |
+| `terraform/layer2-ephemeral` | Hub-spoke network, Azure Firewall, Private Endpoints (ACR/KV/Blob), Gateway static IP, AKS + 0–2 GPU pool, monitoring, namespaces/secrets, ArgoCD | **Destroy when idle, recreate in a single apply** |
 
 ## Repository layout
 
 ```
 terraform/
-  layer1-persistent/   # state backend bootstrap, ACR, KV, storage, identity, groups
-  layer2-ephemeral/    # networking, firewall, AKS, monitoring, argocd, workload-secrets
+  layer1-persistent/   # state backend bootstrap, ACR Premium, KV, keyless storage, identity, groups
+  layer2-ephemeral/    # networking, firewall, PEs, AKS, monitoring, workload-secrets, argocd
 gitops/
-  bootstrap/           # ArgoCD install values + root app-of-apps
+  bootstrap/           # ArgoCD install values + zero-touch root Application
   projects/            # AppProjects (platform / workloads)
-  platform-apps/       # cert-manager, ingress-nginx, keda, oauth2-proxy, nvidia-device-plugin
-  workload-apps/       # qwen-api, open-webui
-  charts/              # in-repo Helm charts
-  envs/dev/            # per-environment values
-scripts/               # model upload, ArgoCD bootstrap/import, validation
-docs/                  # architecture, cost, prerequisites
-  runbooks/            # bootstrap, Qwen deployment, oauth2-proxy/Entra setup, vLLM troubleshooting
+  charts/              # app-of-apps, gateway-config, qwen-api, open-webui
+  envs/dev/            # per-environment Helm values
+scripts/               # upload-model.sh, mirror-images.sh, ArgoCD helpers, validate-and-test.sh
+docs/                  # architecture, cost, prerequisites, operational runbooks
 .github/               # CI workflow, Dependabot, issue/PR templates, CODEOWNERS
 ```
 
@@ -62,60 +54,40 @@ docs/                  # architecture, cost, prerequisites
 
 | Doc | What it covers |
 |---|---|
-| [Architecture](docs/architecture.md) | Layers, network, compute, identity, GitOps and scaling design |
+| [Architecture](docs/architecture.md) | Layers, Gateway API, network, compute, identity, GitOps and 0–2 scaling design |
 | [Prerequisites](docs/prerequisites.md) | Azure permissions, GPU quota, DNS and local tools |
 | [Cost](docs/cost.md) | Billable SKUs and how to estimate cost for your region |
-| [GPU stack bootstrap](docs/runbooks/gpu-stack-bootstrap.md) | End-to-end bring-up and known issues |
-| [Qwen deployment](docs/runbooks/qwen-deployment.md) | Model upload and vLLM rollout |
-| [ArgoCD bootstrap](docs/runbooks/argocd-bootstrap.md) | Installing and importing ArgoCD |
-| [oauth2-proxy / Entra ID](docs/runbooks/oauth2-proxy-aad-setup.md) | App registration and SSO for the chat UI |
+| [GPU stack bootstrap](docs/runbooks/gpu-stack-bootstrap.md) | End-to-end spin-up sequence |
+| [Qwen deployment](docs/runbooks/qwen-deployment.md) | Model upload, scale-to-zero behavior, and M2M API usage |
+| [ArgoCD bootstrap](docs/runbooks/argocd-bootstrap.md) | Inspecting, syncing, and importing ArgoCD |
+| [Entra ID OIDC setup](docs/runbooks/entra-oidc-setup.md) | App registration for Envoy Gateway `SecurityPolicy` |
 | [vLLM troubleshooting](docs/runbooks/vllm-troubleshooting.md) | Common failures and fixes |
 | [Changelog](CHANGELOG.md) | Release history |
 
-## Deploy (summary)
+## Spin-up in 4 steps
 
-Check the [prerequisites](docs/prerequisites.md) first (GPU quota in particular).
+Check the [prerequisites](docs/prerequisites.md) first (especially `Standard_NC4as_T4_v3` GPU quota) and create the Entra ID app registration per [docs/runbooks/entra-oidc-setup.md](docs/runbooks/entra-oidc-setup.md).
 
 1. **Layer 1** – bootstrap remote state, then `terraform apply` in `terraform/layer1-persistent`.
-2. **Upload model weights** – `AZURE_SUBSCRIPTION_ID=... scripts/upload-model.sh`.
-3. **Layer 2** – copy `terraform.tfvars.example` → `terraform.tfvars`, fill in subscription/tenant, your IP, `public_domain` and the oauth2-proxy app IDs; apply with `argocd_enabled = false`, then again with `true`.
-4. **GitOps** – ArgoCD syncs platform apps, then workloads. Point the `repoURL`s in `gitops/` at your fork and replace `example.com` / `<placeholders>` in `gitops/envs/dev/`.
+2. **Seed Layer 1 assets** – run `bash scripts/upload-model.sh` (keyless Entra OAuth upload) and `bash scripts/mirror-images.sh` (server-side `az acr import` into ACR Premium).
+3. **Layer 2 (single apply)** – copy `terraform.tfvars.example` -> `terraform.tfvars`, fill in IDs, your IP, `public_domain`, and `gitops_repo_url`, then run `terraform apply` in `terraform/layer2-ephemeral`.
+4. **Point DNS & chat** – point `chat.<public_domain>` to `terraform output -raw gateway_public_ip`. ArgoCD reconciles Envoy Gateway, TLS certs, KEDA HTTP Add-on, Open WebUI, and Qwen3-8B automatically.
 
-Detailed steps: [`docs/runbooks/gpu-stack-bootstrap.md`](docs/runbooks/gpu-stack-bootstrap.md) and [`docs/runbooks/qwen-deployment.md`](docs/runbooks/qwen-deployment.md).
-
-## Lessons learned (highlights)
-
-- `accelerator` is a reserved AKS node-label key — use a custom key (`gpu-type`) for GPU scheduling.
-- KEDA rejects a CPU trigger with `minReplicaCount: 0`; true scale-to-zero needs an HTTP/Prometheus-based trigger.
-- With forced tunneling through Azure Firewall, cert-manager's HTTP-01 self-check needs an explicit firewall rule back to the public hostname.
-- AKS Workload Identity needs **both** `oidc_issuer_enabled` and `workload_identity_enabled` set explicitly.
-
-More in [`docs/runbooks/vllm-troubleshooting.md`](docs/runbooks/vllm-troubleshooting.md).
+Detailed walkthrough: [`docs/runbooks/gpu-stack-bootstrap.md`](docs/runbooks/gpu-stack-bootstrap.md) and [`docs/runbooks/qwen-deployment.md`](docs/runbooks/qwen-deployment.md).
 
 ## Roadmap
 
-- [ ] HTTP-based KEDA trigger for true pod scale-to-zero
-- [ ] vLLM Prometheus metrics → Grafana dashboard (tokens/s, queue depth, GPU utilisation)
+- [x] Gateway API migration (Envoy Gateway replacing retired `ingress-nginx`, AGIC, and `oauth2-proxy`)
+- [x] HTTP-based KEDA trigger (`HTTPScaledObject`) + Prometheus vLLM metrics for true 0–2 GPU scale-to-zero
+- [x] Keyless BlobFuse2 Workload Identity + ACR Premium Private Endpoint image mirroring
+- [x] CI pipeline: `terraform validate`, TFLint, Checkov, and Helm lint across all charts
+- [ ] Pre-built Managed Grafana dashboard JSON for vLLM token throughput & TTFT
 - [ ] Azure Policy / Kyverno guardrails (allowed GPU SKUs, required labels)
-- [x] CI pipeline: `terraform validate`, Checkov and Helm lint on every PR
 
 ## Contributing
 
-Contributions are welcome — bug reports, docs fixes, new guardrails or roadmap
-items. Start with [CONTRIBUTING.md](CONTRIBUTING.md) (local validation with
-`make validate`, Conventional Commits, PR process) and look for issues labelled
-[`good first issue`](https://github.com/engrashid/azure-gpu-aks-ai/labels/good%20first%20issue)
-or [`help wanted`](https://github.com/engrashid/azure-gpu-aks-ai/labels/help%20wanted).
-Questions go to [Discussions](https://github.com/engrashid/azure-gpu-aks-ai/discussions).
-
-Please follow the [Code of Conduct](CODE_OF_CONDUCT.md) and report security
-issues privately as described in [SECURITY.md](SECURITY.md). AI coding agents
-should read [AGENTS.md](AGENTS.md).
+Start with [CONTRIBUTING.md](CONTRIBUTING.md) (`make validate`, Conventional Commits, PR process). Please follow the [Code of Conduct](CODE_OF_CONDUCT.md) and report security issues privately per [SECURITY.md](SECURITY.md). AI coding agents should read [AGENTS.md](AGENTS.md).
 
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE). Copyright 2026 Md Harunur Rashid.
-
----
-
-**Author:** Md Harunur Rashid — Senior DevOps Engineer, Azure / AKS platform engineering · [LinkedIn](https://www.linkedin.com/in/engrashid)

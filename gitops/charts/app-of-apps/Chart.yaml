@@ -1,0 +1,6 @@
+apiVersion: v2
+name: app-of-apps
+description: Zero-touch ArgoCD app-of-apps templating all platform and workload Applications with live cluster outputs
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

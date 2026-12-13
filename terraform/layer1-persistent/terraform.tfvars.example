@@ -1,0 +1,18 @@
+# Copy to terraform.tfvars and fill in subscription_id, tenant_id, and unique_suffix.
+# Never commit terraform.tfvars — it is git-ignored.
+
+subscription_id = "00000000-0000-0000-0000-000000000000"
+tenant_id       = "00000000-0000-0000-0000-000000000000"
+
+# Must match bootstrap/terraform.tfvars unique_suffix.
+unique_suffix = ""
+
+# Optional extra Entra group members:
+# additional_admin_member_object_ids  = []
+# additional_reader_member_object_ids = []
+
+# Optional public-access lockdown toggles (flip to false after initial
+# `upload-model.sh` + `mirror-images.sh` and Layer 2 Private Endpoints are up):
+# acr_public_network_access_enabled           = true
+# model_storage_public_network_access_enabled = true
+# keyvault_public_network_access_enabled      = true

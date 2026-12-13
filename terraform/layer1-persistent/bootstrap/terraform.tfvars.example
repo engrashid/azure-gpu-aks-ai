@@ -1,0 +1,15 @@
+# Copy to terraform.tfvars and fill in subscription_id and unique_suffix.
+# Never commit terraform.tfvars — it is git-ignored.
+
+subscription_id = "00000000-0000-0000-0000-000000000000"
+
+# Set a short lowercase alphanumeric suffix (e.g. "a1b2") so the remote-state
+# storage account name (stqwentfstatedev<suffix>) is globally unique in Azure.
+# Keep identical in layer1-persistent/terraform.tfvars and layer2-ephemeral/terraform.tfvars.
+unique_suffix = ""
+
+# Optional overrides (defaults shown):
+# location    = "eastus"
+# environment = "dev"
+# prefix      = "qwen"
+# cost_center = "experimental"

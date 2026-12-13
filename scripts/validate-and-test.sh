@@ -777,27 +777,32 @@ validate_infra_via_az() {
     all_ok=false
   fi
 
-  # ── Azure Bastion ────────────────────────────────────────────────────────────
-  log_info "Checking Azure Bastion..."
-  local bas_name="bas-qwen-dev"
+  # ── Azure Bastion (optional — skipped when bastion_enabled=false) ────────────
+  log_info "Checking Azure Bastion (if enabled)..."
+  local bas_count
   set +e
-  local bas_state
-  bas_state=$(az network bastion show \
+  bas_count=$(az network bastion list \
     --resource-group "$RG_NAME" \
-    --name "$bas_name" \
-    --query 'provisioningState' \
-    --output tsv 2>&1)
-  local bas_exit=$?
+    --query 'length(@)' \
+    --output tsv 2>/dev/null || echo "0")
   set -e
 
-  if [[ $bas_exit -ne 0 ]]; then
-    log_fail "az network bastion show failed (${bas_name})"
-    all_ok=false
-  elif [[ "$bas_state" == "Succeeded" ]]; then
-    log_pass "Azure Bastion provisioningState: Succeeded"
+  if [[ "${bas_count:-0}" -eq 0 ]]; then
+    log_pass "Azure Bastion: skipped (bastion_enabled=false)"
   else
-    log_fail "Azure Bastion provisioningState: ${bas_state}"
-    all_ok=false
+    local bas_state
+    set +e
+    bas_state=$(az network bastion list \
+      --resource-group "$RG_NAME" \
+      --query '[0].provisioningState' \
+      --output tsv 2>&1)
+    set -e
+    if [[ "$bas_state" == "Succeeded" ]]; then
+      log_pass "Azure Bastion provisioningState: Succeeded"
+    else
+      log_fail "Azure Bastion provisioningState: ${bas_state}"
+      all_ok=false
+    fi
   fi
 
   # ── Private DNS zones ────────────────────────────────────────────────────────
@@ -962,15 +967,15 @@ validate_aks_via_kubectl() {
     SECTION_RESULTS["kubectl Nodes"]="FAIL"
   fi
 
-  # ── User nodes: expect >= 2 Ready ────────────────────────────────────────────
+  # ── User nodes: expect >= 1 Ready (min_count=1 in nodepools.tf) ─────────────
   local user_total user_ready
   user_total=$(echo "$nodes_json" | jq -r '[.items[] | select(.metadata.labels["agentpool"] == "user")] | length')
   user_ready=$(echo "$nodes_json" | jq -r '[.items[] | select(.metadata.labels["agentpool"] == "user") | .status.conditions[] | select(.type=="Ready" and .status=="True")] | length')
 
-  if [[ "$user_total" -ge 2 ]] && [[ "$user_ready" -ge 2 ]]; then
-    log_pass "User nodes: ${user_ready}/${user_total} Ready (min 2 satisfied)"
+  if [[ "$user_total" -ge 1 ]] && [[ "$user_ready" -ge 1 ]]; then
+    log_pass "User nodes: ${user_ready}/${user_total} Ready (min 1 satisfied)"
   else
-    log_fail "User nodes: ${user_ready}/${user_total} Ready (expected >= 2 Ready)"
+    log_fail "User nodes: ${user_ready}/${user_total} Ready (expected >= 1 Ready)"
     SECTION_RESULTS["kubectl Nodes"]="FAIL"
   fi
 
@@ -1015,7 +1020,7 @@ bootstrap_argocd_prep() {
   local all_ok=true
 
   # ── Namespaces (idempotent via --dry-run=client) ───────────────────────────
-  local namespaces=("argocd" "gpu-inference" "platform")
+  local namespaces=("argocd" "envoy-gateway-system" "cert-manager" "keda" "monitoring" "gpu-inference" "ai-chat")
   for ns in "${namespaces[@]}"; do
     set +e
     kubectl create namespace "$ns" \

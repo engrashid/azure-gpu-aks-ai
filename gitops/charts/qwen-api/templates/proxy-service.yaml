@@ -1,0 +1,20 @@
+{{- if and .Values.keda.enabled .Values.keda.scaleToZero.enabled }}
+# In-cluster DNS alias forwarding Open WebUI requests through the KEDA HTTP
+# Add-on interceptor so traffic wakes `qwen-api` (and the T4 GPU node pool)
+# from 0 -> 1 replicas on demand.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "qwen-api.fullname" . }}-proxy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "qwen-api.labels" . | nindent 4 }}
+spec:
+  type: ExternalName
+  externalName: {{ printf "%s.%s.svc.cluster.local" .Values.keda.scaleToZero.interceptorService .Values.keda.scaleToZero.interceptorNamespace }}
+  ports:
+    - name: http
+      port: {{ .Values.keda.scaleToZero.interceptorPort }}
+      targetPort: {{ .Values.keda.scaleToZero.interceptorPort }}
+      protocol: TCP
+{{- end }}

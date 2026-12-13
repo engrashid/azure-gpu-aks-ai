@@ -1,0 +1,30 @@
+# Envoy Gateway Helm values — aks-qwen-dev
+#
+# Installs Gateway API v1.2.1 CRDs + Envoy Gateway controller on the user node pool.
+# Data-plane Envoy proxy pods, Azure LoadBalancer bindings, and TLS listeners
+# are configured via the `gateway-config` chart (EnvoyProxy + Gateway CRDs).
+
+deployment:
+  replicas: 1
+  envoyGateway:
+    image:
+      tag: "v1.3.2"
+    imagePullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+  pod:
+    nodeSelector:
+      role: user
+    tolerations: []
+
+certgen:
+  job:
+    pod:
+      nodeSelector:
+        role: user
+      tolerations: []

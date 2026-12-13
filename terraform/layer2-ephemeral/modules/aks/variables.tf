@@ -114,13 +114,3 @@ variable "gpu_zone" {
   type        = string
   default     = "1"
 }
-
-variable "spoke_vnet_id" {
-  description = "Resource ID of the spoke VNet. AKS control-plane identity needs Network Contributor here to provision internal load balancers."
-  type        = string
-}
-
-variable "app_gateway_id" {
-  description = "Resource ID of the Application Gateway. Passed to the AGIC addon; AGIC MSI is granted Contributor on this resource."
-  type        = string
-}

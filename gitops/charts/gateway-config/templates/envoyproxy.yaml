@@ -1,0 +1,58 @@
+# EnvoyProxy configurations binding Envoy data-plane fleets to:
+#   1. Terraform-allocated static Azure Public IP (`pip-gw-*`) for browser traffic
+#   2. Static internal Azure LoadBalancer (`10.1.1.100`) on `aks-subnet` for private M2M traffic
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: public-envoy-proxy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: platform
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyDeployment:
+        replicas: {{ .Values.publicProxy.replicas }}
+        pod:
+          nodeSelector:
+            role: user
+          tolerations: []
+        container:
+          image: "{{ .Values.envoyImage.repository }}:{{ .Values.envoyImage.tag }}"
+          resources:
+            {{- toYaml .Values.publicProxy.resources | nindent 12 }}
+      envoyService:
+        type: LoadBalancer
+        externalTrafficPolicy: Local
+        annotations:
+          service.beta.kubernetes.io/azure-load-balancer-resource-group: {{ .Values.azure.ephemeralResourceGroup | quote }}
+          service.beta.kubernetes.io/azure-pip-name: {{ .Values.azure.gatewayPublicIpName | quote }}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: internal-envoy-proxy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: platform
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyDeployment:
+        replicas: {{ .Values.internalProxy.replicas }}
+        pod:
+          nodeSelector:
+            role: user
+          tolerations: []
+        container:
+          image: "{{ .Values.envoyImage.repository }}:{{ .Values.envoyImage.tag }}"
+          resources:
+            {{- toYaml .Values.internalProxy.resources | nindent 12 }}
+      envoyService:
+        type: LoadBalancer
+        annotations:
+          service.beta.kubernetes.io/azure-load-balancer-internal: "true"
+          service.beta.kubernetes.io/azure-load-balancer-internal-subnet: {{ .Values.azure.internalSubnetName | quote }}
+          service.beta.kubernetes.io/azure-load-balancer-ipv4: {{ .Values.azure.internalGatewayIp | quote }}

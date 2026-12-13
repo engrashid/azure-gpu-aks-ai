@@ -97,6 +97,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - chart: app-of-apps
+            values: gitops/envs/dev/app-of-apps-values.yaml
+          - chart: gateway-config
+            values: gitops/envs/dev/gateway-config-values.yaml
           - chart: qwen-api
             values: gitops/envs/dev/qwen-values.yaml
           - chart: open-webui

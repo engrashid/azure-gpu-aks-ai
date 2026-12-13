@@ -1,10 +1,5 @@
 {{- if .Values.networkPolicy.enabled }}
-# Network policy strategy: deny-all for the namespace, then explicit
-# allow rules scoped to the vLLM pod selector.
-#
-# Two policies are required because Kubernetes NetworkPolicy is additive:
-#   1. default-deny — catches any pod not covered by a specific policy.
-#   2. vllm-allow   — opens only the required flows for the vLLM pod.
+# Default-deny for `gpu-inference`, plus least-privilege allow rules for vLLM.
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -14,12 +9,10 @@ metadata:
   labels:
     {{- include "qwen-api.labels" . | nindent 4 }}
 spec:
-  # Empty podSelector matches ALL pods in the namespace.
   podSelector: {}
   policyTypes:
     - Ingress
     - Egress
-  # No ingress or egress rules: deny everything by default.
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -37,28 +30,7 @@ spec:
     - Egress
 
   ingress:
-    # ── Allow: ingress-nginx → vLLM port 8000 ─────────────────────────────
-    # ingress-nginx is the only allowed caller. All other pods and external
-    # traffic that bypasses the ingress controller are denied.
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx
-      ports:
-        - port: 8000
-          protocol: TCP
-
-    # ── Allow: open-webui → vLLM port 8000 ───────────────────────────────
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: ai-chat
-      ports:
-        - port: 8000
-          protocol: TCP
-
-    # ── Allow: KEDA metrics scrape (same namespace, metrics-server) ────────
-    # KEDA's metrics adapter needs to reach the pod for CPU/custom metrics.
+    # KEDA HTTP Add-on interceptor (0 -> 2 scale-to-zero request forwarding) + KEDA metrics
     - from:
         - namespaceSelector:
             matchLabels:
@@ -67,10 +39,35 @@ spec:
         - port: 8000
           protocol: TCP
 
+    # Envoy Gateway data plane (direct M2M route when scaleToZero is disabled)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+      ports:
+        - port: 8000
+          protocol: TCP
+
+    # Open WebUI (direct ClusterIP fallback when scaleToZero is disabled)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ai-chat
+      ports:
+        - port: 8000
+          protocol: TCP
+
+    # Prometheus ServiceMonitor scraping vLLM /metrics
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - port: 8000
+          protocol: TCP
+
   egress:
-    # ── Allow: DNS resolution ──────────────────────────────────────────────
-    # kube-dns (CoreDNS) in kube-system resolves cluster service names and
-    # private DNS zones for the Blob / Key Vault private endpoints.
+    # CoreDNS resolution (cluster services + Azure Private DNS zones)
     - to:
         - namespaceSelector:
             matchLabels:
@@ -81,10 +78,7 @@ spec:
         - port: 53
           protocol: TCP
 
-    # ── Allow: Azure private endpoints (Blob Storage, Key Vault) ──────────
-    # The PE subnet hosts the private endpoints for stqwenmodelsdev and
-    # kv-qwen-dev-*. Traffic flows to the FUSE mount helper and any direct
-    # Azure SDK calls on port 443.
+    # Private Endpoint subnet (10.1.3.0/24 — Blob Storage, Key Vault, ACR)
     - to:
         - ipBlock:
             cidr: {{ .Values.networkPolicy.privateEndpointCIDR }}
@@ -92,20 +86,11 @@ spec:
         - port: 443
           protocol: TCP
 
-    # ── Allow: AKS API server + AAD OIDC token endpoint ───────────────────
-    # Required for:
-    #   - Azure Workload Identity token refresh (AAD OIDC: login.microsoftonline.com)
-    #   - KEDA ScaledObject metrics registration
-    # Tighten apiServerCIDR to the exact API server IP/32 post-bootstrap:
-    #   kubectl cluster-info | grep 'control plane' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+'
+    # Entra ID OIDC token exchange + AKS API server (RFC-1918 lateral movement blocked)
     - to:
         - ipBlock:
             cidr: {{ .Values.networkPolicy.apiServerCIDR }}
-            {{- if ne .Values.networkPolicy.apiServerCIDR "0.0.0.0/0" }}
-            {{- else }}
-            # When using 0.0.0.0/0, exclude RFC-1918 ranges so lateral movement
-            # to other cluster workloads is still denied. The Azure Firewall
-            # enforces egress policy for the remaining public destinations.
+            {{- if eq .Values.networkPolicy.apiServerCIDR "0.0.0.0/0" }}
             except:
               - 10.0.0.0/8
               - 172.16.0.0/12

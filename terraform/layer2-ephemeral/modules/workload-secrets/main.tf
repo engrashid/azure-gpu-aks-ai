@@ -1,72 +1,82 @@
 # =============================================================================
-# Workload Secrets
+# Workload Namespaces, Identity & Secrets
 #
-# Creates the two Kubernetes secrets that cannot be managed by GitOps because
-# they contain sensitive values sourced from Azure:
+# Pre-creates all workload/platform namespaces, the Workload Identity
+# ServiceAccount (`vllm-sa`), and sensitive Kubernetes secrets before ArgoCD
+# reconciles Applications — eliminating race conditions and manual `kubectl`
+# steps on a fresh cluster.
 #
-#   1. azure-blob-csi-secret  (gpu-inference) — storage account key for vLLM
-#      model weight mount via Blob CSI driver.
-#
-#   2. oauth2-proxy-creds     (oauth2-proxy)  — AAD client secret + stable
-#      cookie secret for the oauth2-proxy deployment.
-#
-# Both secrets are gated on var.enabled so the module is a no-op before
-# the AKS cluster exists.
+# Note: NO storage account keys are stored here or anywhere in the cluster.
+# Model weights are mounted purely via Azure Workload Identity OAuth tokens.
 # =============================================================================
 
-# ── Blob CSI secret ────────────────────────────────────────────────────────────
+locals {
+  namespaces = toset([
+    "envoy-gateway-system",
+    "cert-manager",
+    "keda",
+    "monitoring",
+    "gpu-inference",
+    "ai-chat",
+  ])
+}
 
-resource "kubernetes_secret_v1" "blob_csi" {
+# ── Namespaces ─────────────────────────────────────────────────────────────────
+
+resource "kubernetes_namespace_v1" "this" {
+  for_each = var.enabled ? local.namespaces : toset([])
+
+  metadata {
+    name = each.value
+    labels = {
+      "app.kubernetes.io/managed-by" = "terraform"
+    }
+  }
+}
+
+# ── vLLM Workload Identity ServiceAccount ─────────────────────────────────────
+# Subject contract matches modules/aks/workload-identity.tf:
+#   system:serviceaccount:gpu-inference:vllm-sa
+
+resource "kubernetes_service_account_v1" "vllm" {
   count = var.enabled ? 1 : 0
 
   metadata {
-    name      = "azure-blob-csi-secret"
-    namespace = "gpu-inference"
+    name      = "vllm-sa"
+    namespace = kubernetes_namespace_v1.this["gpu-inference"].metadata[0].name
+    annotations = {
+      "azure.workload.identity/client-id" = var.vllm_identity_client_id
+    }
     labels = {
-      "managed-by" = "terraform"
+      "azure.workload.identity/use"  = "true"
+      "app.kubernetes.io/managed-by" = "terraform"
     }
   }
-
-  data = {
-    azurestorageaccountname = var.storage_account_name
-    azurestorageaccountkey  = var.storage_account_key
-  }
 }
 
-# ── oauth2-proxy cookie secret ─────────────────────────────────────────────────
-# Generated once; ignored on subsequent applies so it survives re-applies.
+# ── Entra ID OIDC client secret (Envoy Gateway SecurityPolicy) ────────────────
+# Omitting end_date lets Entra ID apply its standard 2-year secret lifetime,
+# complying with strict tenant credential policies. Rotate by tainting.
 
-resource "random_password" "cookie_secret" {
-  length  = 32
-  special = false
-}
-
-# ── oauth2-proxy AAD credentials ──────────────────────────────────────────────
-# Creates a new client secret on the existing AAD app registration.
-# The secret is rotated only when this resource is tainted.
-
-resource "azuread_application_password" "oauth2_proxy" {
+resource "azuread_application_password" "entra_oidc" {
   count          = var.enabled ? 1 : 0
-  application_id = "/applications/${var.oauth2_proxy_app_object_id}"
-  display_name   = "oauth2-proxy-k8s-terraform"
-  end_date       = "2099-01-01T00:00:00Z"
+  application_id = "/applications/${var.entra_oidc_app_object_id}"
+  display_name   = "envoy-gateway-oidc-terraform"
 }
 
-resource "kubernetes_secret_v1" "oauth2_proxy" {
+resource "kubernetes_secret_v1" "entra_oidc" {
   count = var.enabled ? 1 : 0
 
   metadata {
-    name      = "oauth2-proxy-creds"
-    namespace = "oauth2-proxy"
+    name      = "entra-oidc-secret"
+    namespace = kubernetes_namespace_v1.this["ai-chat"].metadata[0].name
     labels = {
-      "managed-by" = "terraform"
+      "app.kubernetes.io/managed-by" = "terraform"
     }
   }
 
   data = {
-    client-id     = var.oauth2_proxy_client_id
-    client-secret = azuread_application_password.oauth2_proxy[0].value
-    cookie-secret = random_password.cookie_secret.result
+    "client-secret" = azuread_application_password.entra_oidc[0].value
   }
 
   lifecycle {
@@ -74,24 +84,40 @@ resource "kubernetes_secret_v1" "oauth2_proxy" {
   }
 }
 
-# ── vLLM API key ──────────────────────────────────────────────────────────────
-# Static Bearer key for machine-to-machine access to the OpenAI-compatible
-# vLLM endpoint (OpenClaw, other services). Generated once; Terraform is the
-# source of truth. Rotate by tainting this resource or replacing the secret.
+# ── vLLM API key (synced to both gpu-inference and ai-chat) ───────────────────
+# Enforces Bearer auth on vLLM `/v1/*` routes for M2M consumers and injects the
+# exact same key into Open WebUI (`OPENAI_API_KEY`) so in-cluster chat works
+# out-of-the-box without 401 errors.
 
 resource "random_password" "qwen_api_key" {
   length  = 48
   special = false
 }
 
-resource "kubernetes_secret_v1" "qwen_api_key" {
+resource "kubernetes_secret_v1" "qwen_api_key_vllm" {
   count = var.enabled ? 1 : 0
 
   metadata {
     name      = "qwen-api-key"
-    namespace = "gpu-inference"
+    namespace = kubernetes_namespace_v1.this["gpu-inference"].metadata[0].name
     labels = {
-      "managed-by" = "terraform"
+      "app.kubernetes.io/managed-by" = "terraform"
+    }
+  }
+
+  data = {
+    "api-key" = random_password.qwen_api_key.result
+  }
+}
+
+resource "kubernetes_secret_v1" "qwen_api_key_webui" {
+  count = var.enabled ? 1 : 0
+
+  metadata {
+    name      = "qwen-api-key"
+    namespace = kubernetes_namespace_v1.this["ai-chat"].metadata[0].name
+    labels = {
+      "app.kubernetes.io/managed-by" = "terraform"
     }
   }
 

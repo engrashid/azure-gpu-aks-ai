@@ -1,0 +1,2 @@
+# Dev environment overrides for app-of-apps (used by `make helm` CI checks)
+targetRevision: "main"

@@ -1,0 +1,2 @@
+# Dev environment overrides for gateway-config
+certIssuer: "letsencrypt-prod"
