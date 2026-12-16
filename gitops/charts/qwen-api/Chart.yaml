@@ -1,8 +1,8 @@
 apiVersion: v2
 name: qwen-api
-description: Qwen3-8B (AWQ) inference via vLLM on AKS GPU (NC4as_T4_v3)
+description: Qwen3-8B (AWQ) inference via vLLM on AKS GPU (NC4as_T4_v3) with Gateway API and KEDA 0-2 scale-to-zero
 type: application
-version: 0.3.0
+version: 0.4.0
 appVersion: "0.8.5"
 keywords:
   - llm
@@ -10,5 +10,7 @@ keywords:
   - qwen
   - gpu
   - inference
+  - gateway-api
+  - keda
 maintainers:
   - name: platform-team

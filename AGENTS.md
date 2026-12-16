@@ -6,26 +6,25 @@ short, factual and in sync with CI. [`CLAUDE.md`](CLAUDE.md) points here.
 ## Project in one paragraph
 
 A private LLM inference platform on Azure Kubernetes Service: **vLLM** serving
-**Qwen3-8B (AWQ)** on an NVIDIA **T4** GPU node pool (autoscaling
-0–2), scaled with **KEDA**, delivered by **ArgoCD** (app-of-apps), protected by
-**Entra ID** via **oauth2-proxy**, using **Workload Identity** for pod → Azure
-access, with all egress forced through **Azure Firewall**. Infrastructure is
-**two-layer Terraform** (persistent / ephemeral) and policy-scanned with
-**Checkov**.
+**Qwen3-8B (AWQ)** on an NVIDIA **T4** GPU node pool (autoscaling 0–2),
+scaled **0–2** with **KEDA HTTP Add-on + Prometheus**, delivered by **ArgoCD**
+(zero-touch `app-of-apps` Helm chart), fronted by **Envoy Gateway (Gateway API)**
+with native **Entra ID OIDC** (`SecurityPolicy`), using keyless **Workload Identity**
+for pod -> Azure Blob/Key Vault access, pulling mirrored images privately from
+**ACR Premium**, with all egress forced through **Azure Firewall**. Infrastructure
+is **two-layer Terraform** (persistent / ephemeral) and policy-scanned with **Checkov**.
 
 ## Layout
 
 | Path | What lives there |
 |---|---|
-| `terraform/layer1-persistent/` | Long-lived resources: remote state, ACR, Key Vault, model storage, managed identity, Entra groups. `bootstrap/` creates the state backend with local state. |
-| `terraform/layer2-ephemeral/` | Destroyable resources: hub-spoke network, Azure Firewall, App Gateway, AKS + GPU pool, monitoring, ArgoCD, workload secrets. Reads layer 1 via `terraform_remote_state`. |
-| `gitops/bootstrap/` | ArgoCD install values and the root app-of-apps (read by layer 2 via `file()`). |
+| `terraform/layer1-persistent/` | Long-lived resources: keyless remote state, ACR Premium, Key Vault, keyless model storage, managed identity, Entra groups. `bootstrap/` creates the state backend with local state. |
+| `terraform/layer2-ephemeral/` | Single-apply ephemeral stack: hub-spoke network, Azure Firewall, Private Endpoints (ACR/KV/Blob), Gateway static IP, AKS + 0–2 GPU pool, monitoring, namespaces/SA/secrets, ArgoCD + live config injection. |
+| `gitops/bootstrap/` | ArgoCD install values and the root `platform-bootstrap` Application (read by layer 2 via `file()`). |
 | `gitops/projects/` | ArgoCD AppProjects (`platform`, `workloads`). |
-| `gitops/platform-apps/` | cert-manager, ingress-nginx, KEDA, oauth2-proxy, NVIDIA device plugin. |
-| `gitops/workload-apps/` | ArgoCD Applications for `qwen-api` and `open-webui`. |
-| `gitops/charts/` | In-repo Helm charts `qwen-api` and `open-webui`. |
-| `gitops/envs/dev/` | Per-environment Helm values. |
-| `scripts/` | Model upload, ArgoCD bootstrap/import, end-to-end validation. |
+| `gitops/charts/` | In-repo Helm charts: `app-of-apps`, `gateway-config`, `qwen-api`, and `open-webui`. |
+| `gitops/envs/dev/` | Per-environment Helm values for platform and workload charts. |
+| `scripts/` | Keyless model upload (`upload-model.sh`), server-side ACR image mirroring (`mirror-images.sh`), ArgoCD helpers, and `validate-and-test.sh`. |
 | `docs/` | Architecture, cost, prerequisites and operational runbooks. |
 | `.github/` | CI workflow, Dependabot, issue/PR templates, CODEOWNERS. |
 
@@ -39,7 +38,7 @@ make fmt-check           # terraform fmt -check -recursive
 make tf-validate         # init -backend=false + validate for each root module
 make tflint              # tflint --recursive with .tflint.hcl (azurerm ruleset)
 make checkov             # checkov -d terraform --config-file .checkov.yaml
-make helm                # helm lint + template for both charts (defaults and dev values)
+make helm                # helm lint + template for all 4 charts (defaults and dev values)
 make yamllint            # yamllint --strict (Helm templates excluded)
 make markdownlint        # markdownlint-cli2
 make gitleaks            # gitleaks over the full git history

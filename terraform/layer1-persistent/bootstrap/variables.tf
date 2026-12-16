@@ -26,3 +26,14 @@ variable "cost_center" {
   type        = string
   default     = "experimental"
 }
+
+variable "unique_suffix" {
+  description = "Optional lowercase alphanumeric suffix (0–8 chars) appended to the tfstate storage account name to avoid global Azure DNS collisions"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^[a-z0-9]{0,8}$", var.unique_suffix))
+    error_message = "unique_suffix must be 0–8 lowercase alphanumeric characters."
+  }
+}

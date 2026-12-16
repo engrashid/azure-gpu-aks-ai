@@ -58,7 +58,7 @@ variable "min_tls_version" {
 variable "shared_access_key_enabled" {
   description = "Allow Shared Key (storage account key) authentication"
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "public_network_access_enabled" {

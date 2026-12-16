@@ -1,0 +1,72 @@
+# kube-prometheus-stack values — lean vLLM & KEDA metrics scraper
+#
+# Alertmanager, Grafana, node-exporter, and kube-state-metrics are disabled
+# (Azure Monitor + Managed Grafana handle infrastructure telemetry in Layer 2).
+# Runs a lightweight Prometheus Operator + single-replica Prometheus server
+# scraping `ServiceMonitor` resources across all namespaces (vLLM queue depth,
+# KV-cache utilization, token throughput, and Envoy Gateway metrics).
+
+fullnameOverride: prometheus
+
+alertmanager:
+  enabled: false
+grafana:
+  enabled: false
+kubeStateMetrics:
+  enabled: false
+nodeExporter:
+  enabled: false
+kubeApiServer:
+  enabled: false
+kubelet:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+coreDns:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+defaultRules:
+  create: false
+
+prometheusOperator:
+  nodeSelector:
+    role: user
+  tolerations: []
+  admissionWebhooks:
+    enabled: false
+    patch:
+      enabled: false
+  tls:
+    enabled: false
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+prometheus:
+  prometheusSpec:
+    replicas: 1
+    retention: 2d
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    # Discover ServiceMonitors in all namespaces without release label coupling.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    nodeSelector:
+      role: user
+    tolerations: []
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi

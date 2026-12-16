@@ -36,11 +36,6 @@ skip-check:
   # model storage PE is provisioned in Layer 2
   - CKV2_AZURE_33
 
-  # ── Storage: shared key authorization ────────────────────────────────────────
-  # tfstate SA: required for azurerm backend non-AAD fallback access;
-  # model storage: required for Blob CSI driver on AKS nodes
-  - CKV2_AZURE_40
-
   # ── Storage: SAS expiration policy ───────────────────────────────────────────
   # No SAS tokens are issued in this stack; shared key + managed identity used
   - CKV2_AZURE_41

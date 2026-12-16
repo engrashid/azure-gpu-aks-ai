@@ -1,0 +1,33 @@
+{{- if and .Values.keda.enabled .Values.keda.scaleToZero.enabled }}
+# True 0–2 GPU scale-to-zero via KEDA HTTP Add-on.
+# Buffers cold-start requests up to 660s while waking 0 -> 1 pod (and 0 -> 1
+# AKS GPU node) and scales 1 -> 2 replicas when concurrent streaming requests
+# exceed `targetConcurrency`.
+apiVersion: http.keda.sh/v1alpha1
+kind: HTTPScaledObject
+metadata:
+  name: {{ include "qwen-api.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "qwen-api.labels" . | nindent 4 }}
+spec:
+  hosts:
+    - {{ printf "%s-proxy.%s.svc.cluster.local" (include "qwen-api.fullname" .) .Release.Namespace | quote }}
+    - {{ printf "%s.%s.svc.cluster.local" (include "qwen-api.fullname" .) .Release.Namespace | quote }}
+    - {{ .Values.gateway.m2mHost | quote }}
+  pathPrefixes:
+    - /
+  scaleTargetRef:
+    name: {{ include "qwen-api.fullname" . }}
+    kind: Deployment
+    apiVersion: apps/v1
+    service: {{ include "qwen-api.fullname" . }}
+    port: {{ .Values.service.port }}
+  replicas:
+    min: {{ .Values.keda.minReplicaCount }}
+    max: {{ .Values.keda.maxReplicaCount }}
+  scaledownPeriod: {{ .Values.keda.cooldownPeriod }}
+  scalingMetric:
+    concurrency:
+      targetValue: {{ .Values.keda.targetConcurrency }}
+{{- end }}

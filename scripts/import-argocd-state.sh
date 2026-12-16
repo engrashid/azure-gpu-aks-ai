@@ -41,23 +41,19 @@ echo ""
 echo "━━━ ArgoCD Terraform State Import ━━━"
 echo ""
 
-# ── Helm release ───────────────────────────────────────────────────────────────
-import 'module.argocd.helm_release.argocd[0]' 'argocd/argocd'
+# ── Namespace & Helm release ───────────────────────────────────────────────────
+import 'module.argocd.kubernetes_namespace_v1.argocd[0]' 'argocd'
+import 'module.argocd.helm_release.argocd[0]'            'argocd/argocd'
 
 # ── Kubernetes secrets ─────────────────────────────────────────────────────────
-import 'module.argocd.kubernetes_secret_v1.redis[0]'     'argocd/argocd-redis'
-import 'module.argocd.kubernetes_secret_v1.repo_cred[0]' 'argocd/argocd-repo-gitops'
+import 'module.argocd.kubernetes_secret_v1.redis[0]' 'argocd/argocd-redis'
 
 # ── AppProjects ────────────────────────────────────────────────────────────────
-# alekc/kubectl import ID format: apiVersion//Kind//name//namespace  (double-slash separators)
 import 'module.argocd.kubectl_manifest.platform_project[0]'  'argoproj.io/v1alpha1//AppProject//platform//argocd'
 import 'module.argocd.kubectl_manifest.workloads_project[0]' 'argoproj.io/v1alpha1//AppProject//workloads//argocd'
 
-# ── Root Applications ──────────────────────────────────────────────────────────
-# alekc/kubectl for_each keys are the full API server path returned by the
-# kubectl_file_documents manifests map.
-import 'module.argocd.kubectl_manifest.root_apps["/apis/argoproj.io/v1alpha1/namespaces/argocd/applications/platform-root"]'  'argoproj.io/v1alpha1//Application//platform-root//argocd'
-import 'module.argocd.kubectl_manifest.root_apps["/apis/argoproj.io/v1alpha1/namespaces/argocd/applications/workloads-root"]' 'argoproj.io/v1alpha1//Application//workloads-root//argocd'
+# ── Root Application ───────────────────────────────────────────────────────────
+import 'module.argocd.kubectl_manifest.root_apps["0"]' 'argoproj.io/v1alpha1//Application//platform-bootstrap//argocd'
 
 echo ""
 echo "━━━ Import complete ━━━"

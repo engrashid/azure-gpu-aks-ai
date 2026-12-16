@@ -1,26 +1,17 @@
-# Root Applications — app-of-apps entry point
+# Root Application — zero-touch app-of-apps entry point
 #
-# Two Applications that watch gitops/platform-apps/ and gitops/workload-apps/.
-# Each of those directories contains one Application manifest per component.
-# Adding a file to either directory is all that is needed to bring a new
-# component under GitOps management.
-#
-# GITOPS_REPO_URL_PLACEHOLDER is substituted at apply time by:
-#   bootstrap-argocd.sh  — sed replacement
-#   Terraform argocd module — replace() function with var.gitops_repo_url
-#
-# Do NOT apply this file directly.
+# Placeholders (*_PLACEHOLDER) are substituted at apply time by Terraform
+# (`terraform/layer2-ephemeral/modules/argocd/main.tf`) from live Layer 1 and
+# Layer 2 outputs, eliminating manual YAML edits across forks and environments.
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: platform-root
+  name: platform-bootstrap
   namespace: argocd
   labels:
-    managed-by: bootstrap-script
+    managed-by: terraform
     app.kubernetes.io/part-of: argocd-bootstrap
-  annotations:
-    argocd.argoproj.io/sync-wave: "0"
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
@@ -28,12 +19,24 @@ spec:
 
   source:
     repoURL: GITOPS_REPO_URL_PLACEHOLDER
-    targetRevision: main
-    path: gitops/platform-apps
-
-    directory:
-      recurse: false
-      include: "*.yaml"
+    targetRevision: GITOPS_TARGET_REV_PLACEHOLDER
+    path: gitops/charts/app-of-apps
+    helm:
+      releaseName: platform-bootstrap
+      valuesObject:
+        gitopsRepoUrl: GITOPS_REPO_URL_PLACEHOLDER
+        targetRevision: GITOPS_TARGET_REV_PLACEHOLDER
+        acrLoginServer: ACR_LOGIN_SERVER_PLACEHOLDER
+        publicDomain: PUBLIC_DOMAIN_PLACEHOLDER
+        gatewayPipName: GATEWAY_PIP_NAME_PLACEHOLDER
+        ephemeralRgName: EPHEMERAL_RG_NAME_PLACEHOLDER
+        persistentRgName: PERSISTENT_RG_NAME_PLACEHOLDER
+        modelStorageAccountName: MODEL_STORAGE_ACCOUNT_PLACEHOLDER
+        vllmIdentityClientId: VLLM_CLIENT_ID_PLACEHOLDER
+        tenantId: TENANT_ID_PLACEHOLDER
+        entraOidcClientId: ENTRA_OIDC_CLIENT_ID_PLACEHOLDER
+        acmeEmail: ACME_EMAIL_PLACEHOLDER
+        m2mHost: M2M_HOSTNAME_PLACEHOLDER
 
   destination:
     server: https://kubernetes.default.svc
@@ -47,49 +50,7 @@ spec:
       - CreateNamespace=true
       - ServerSideApply=true
     retry:
-      limit: 3
-      backoff:
-        duration: 10s
-        factor: 2
-        maxDuration: 3m
----
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: workloads-root
-  namespace: argocd
-  labels:
-    managed-by: bootstrap-script
-    app.kubernetes.io/part-of: argocd-bootstrap
-  annotations:
-    argocd.argoproj.io/sync-wave: "1"
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
-spec:
-  project: platform
-
-  source:
-    repoURL: GITOPS_REPO_URL_PLACEHOLDER
-    targetRevision: main
-    path: gitops/workload-apps
-
-    directory:
-      recurse: false
-      include: "*.yaml"
-
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: argocd
-
-  syncPolicy:
-    automated:
-      prune: true
-      selfHeal: true
-    syncOptions:
-      - CreateNamespace=true
-      - ServerSideApply=true
-    retry:
-      limit: 3
+      limit: 5
       backoff:
         duration: 10s
         factor: 2

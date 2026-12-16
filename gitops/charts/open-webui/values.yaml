@@ -1,64 +1,57 @@
 # open-webui Helm chart defaults
 #
-# Override per-environment in gitops/envs/<env>/open-webui-values.yaml.
+# Cluster-specific values (`image.repository`, `gateway.host`, `oidc.tenantId`,
+# `oidc.clientId`) are automatically injected by ArgoCD `app-of-apps`.
 
-# ── Image ──────────────────────────────────────────────────────────────────────
 image:
-  repository: ghcr.io/open-webui/open-webui
+  repository: acrqwendev0000.azurecr.io/open-webui/open-webui
   tag: "v0.6.5"
   pullPolicy: IfNotPresent
 
-# ── Replica count ──────────────────────────────────────────────────────────────
 replicaCount: 1
 
-# ── vLLM backend connection ────────────────────────────────────────────────────
-# Open WebUI speaks to vLLM via the OpenAI-compatible REST API.
-# Set this to the ClusterIP service of the vLLM deployment.
-openai:
-  baseUrl: "http://qwen-api.gpu-inference.svc.cluster.local:8000/v1"
-  # vLLM does not enforce API key auth by default; set a dummy value.
-  apiKey: "not-used"
+nodeSelector:
+  role: user
 
-# ── Persistence ────────────────────────────────────────────────────────────────
-# Open WebUI stores users, chat history, and settings in a SQLite database at
-# /app/backend/data. A PVC backed by Azure Managed Disk survives pod restarts.
+tolerations: []
+
+# ── vLLM backend (via KEDA HTTP Add-on scale-to-zero proxy + synced Bearer key) ──
+openai:
+  baseUrl: "http://qwen-api-proxy.gpu-inference.svc.cluster.local:8080/v1"
+  apiKeySecretName: "qwen-api-key"
+  apiKeySecretKey: "api-key"
+  apiKey: ""
+
+# ── Persistence (SQLite on Azure Managed Disk) ─────────────────────────────────
 persistence:
   enabled: true
-  storageClass: "managed-csi"   # Azure Disk CSI — Standard_LRS
+  storageClass: "managed-csi"
   accessMode: ReadWriteOnce
   size: 4Gi
 
-# ── Service ────────────────────────────────────────────────────────────────────
+# ── Service (ClusterIP — Envoy Gateway routes directly to CNI Overlay Pod IPs) ──
 service:
-  type: NodePort
+  type: ClusterIP
   port: 8080
   targetPort: 8080
 
-# ── Ingress ─────────────────────────────────────────────────────────────────────
-ingress:
+# ── Gateway API HTTPRoute ──────────────────────────────────────────────────────
+gateway:
   enabled: true
+  parentGatewayName: public-gateway
+  parentGatewayNamespace: envoy-gateway-system
+  sectionName: https
+  host: "chat.example.com"
+  requestTimeout: "660s"
 
-  # cert-manager ClusterIssuer name used on the AGW ingress.
-  # Switch to letsencrypt-prod once staging cert validates successfully.
-  certIssuer: letsencrypt-staging
+# ── Envoy Gateway Entra ID OIDC SecurityPolicy ─────────────────────────────────
+oidc:
+  enabled: true
+  tenantId: "00000000-0000-0000-0000-000000000000"
+  clientId: "00000000-0000-0000-0000-000000000000"
+  clientSecretName: "entra-oidc-secret"
+  logoutPath: "/logout"
 
-  hosts:
-    - host: chat.example.com
-      paths:
-        - path: /
-          pathType: Prefix
-
-  tls:
-    - secretName: open-webui-tls
-      hosts:
-        - chat.example.com
-
-# ── nginx bridge ────────────────────────────────────────────────────────────────
-# IP of the nginx internal LoadBalancer — used as the App Gateway backend so
-# AGIC puts a VNet-routable IP in the backend pool (overlay workaround).
-nginxBridgeIP: "10.1.1.100"
-
-# ── Resources ──────────────────────────────────────────────────────────────────
 resources:
   requests:
     cpu: 250m
@@ -67,7 +60,6 @@ resources:
     cpu: "1"
     memory: 1Gi
 
-# ── Health probes ──────────────────────────────────────────────────────────────
 probes:
   startupProbe:
     httpGet:
@@ -76,7 +68,6 @@ probes:
     initialDelaySeconds: 10
     periodSeconds: 5
     failureThreshold: 20
-
   livenessProbe:
     httpGet:
       path: /health
@@ -84,7 +75,6 @@ probes:
     periodSeconds: 30
     timeoutSeconds: 5
     failureThreshold: 3
-
   readinessProbe:
     httpGet:
       path: /health
@@ -93,27 +83,21 @@ probes:
     timeoutSeconds: 5
     failureThreshold: 3
 
-# ── Extra environment variables ────────────────────────────────────────────────
 extraEnv:
   WEBUI_NAME: "Qwen Chat"
-  # Disable Open WebUI's built-in Ollama — we use OpenAI-compatible vLLM.
   ENABLE_OLLAMA_API: "false"
   ENABLE_OPENAI_API: "true"
-  # Auth: require login. Set WEBUI_AUTH=false to disable (not recommended).
   WEBUI_AUTH: "true"
-  # Default model shown in the UI (matches vLLM --served-model-name).
   DEFAULT_MODELS: "qwen"
+  AIOHTTP_CLIENT_TIMEOUT: "660"
 
-# ── Pod metadata ───────────────────────────────────────────────────────────────
 podLabels:
   app.kubernetes.io/name: open-webui
   app.kubernetes.io/component: chat-ui
 
 podAnnotations: {}
 
-# ── Graceful shutdown ──────────────────────────────────────────────────────────
 terminationGracePeriodSeconds: 30
 
-# ── Name overrides ─────────────────────────────────────────────────────────────
 nameOverride: ""
 fullnameOverride: ""

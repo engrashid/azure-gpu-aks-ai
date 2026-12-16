@@ -73,12 +73,6 @@ output "model_storage_primary_blob_endpoint" {
   value       = module.model_storage.primary_blob_endpoint
 }
 
-output "model_storage_primary_access_key" {
-  description = "Primary access key for model weights storage account (consumed by layer2 Blob CSI secret)"
-  value       = module.model_storage.primary_access_key
-  sensitive   = true
-}
-
 output "model_container_name" {
   description = "Name of the model-weights blob container"
   value       = "model-weights"

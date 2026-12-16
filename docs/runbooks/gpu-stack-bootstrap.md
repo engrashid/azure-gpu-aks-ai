@@ -1,317 +1,107 @@
-# Runbook: GPU Stack Bootstrap
+# Runbook: GPU Stack Bootstrap (Spin & Ready)
 
-Documents the complete bootstrap sequence for the GPU inference stack on `aks-qwen-dev`,
-including known issues discovered during initial deployment and their fixes.
-
----
-
-## Architecture overview
-
-```
-Internet → Azure Firewall (FQDN rules) → AKS Spoke VNet
-                                             │
-                                    ┌────────┴────────┐
-                                    │   GPU Node Pool  │
-                                    │  NC4as_T4_v3     │
-                                    │                  │
-                               NVIDIA Device Plugin    │
-                               (DaemonSet, kube-system)│
-                                    │                  │
-                               qwen-api Pod            │
-                               ├── vLLM server         │
-                               ├── nvidia.com/gpu: 1   │
-                               └── Blob CSI mount      │
-                                    └── stqwenmodelsdev │
-                                        model-weights/ │
-```
+End-to-end bring-up sequence for the private Qwen3-8B GPU inference platform.
 
 ---
 
-## Bootstrap order
+## Spin-up order
 
 ```
-1. terraform apply (layer1)       → storage account, ACR, Key Vault, managed identities
-2. bash scripts/upload-model.sh   → upload Qwen3-8B-AWQ weights to blob
-3. terraform apply (layer2)       → AKS cluster, networking, firewall, ArgoCD
-4. bash scripts/import-argocd-state.sh → import existing ArgoCD resources into TF state
-5. kubectl: create manual secrets → azure-blob-csi-secret, oauth2-proxy-creds
-6. ArgoCD sync                    → deploys all platform + workload apps
+1. Entra ID OIDC App Registration    -> docs/runbooks/entra-oidc-setup.md
+2. terraform apply (layer1/bootstrap)-> keyless remote-state storage account
+3. terraform apply (layer1)          -> ACR Premium, Key Vault, keyless model storage, identities, Entra groups
+4. bash scripts/upload-model.sh      -> keyless Entra OAuth upload of Qwen3-8B-AWQ weights
+5. bash scripts/mirror-images.sh     -> server-side `az acr import` of all pinned container images
+6. terraform apply (layer2)          -> single apply: network, Firewall, PEs, AKS, namespaces/secrets, ArgoCD
+7. DNS A record                      -> chat.<public_domain> -> `terraform output -raw gateway_public_ip`
 ```
+
+No manual `kubectl create secret`, `kubectl create namespace`, or `gitops/` YAML edits are required.
 
 ---
 
-## Known issues and fixes (from initial deployment 2026-04-19)
-
-### Issue 1 — NVIDIA device plugin not deployed after GPU node provisioned
-
-**Symptom:**
-
-```
-0/4 nodes are available: 1 Insufficient nvidia.com/gpu
-```
-
-GPU node is Ready and labelled correctly, but `nvidia.com/gpu` is absent from
-`kubectl describe node` Allocatable section.
-
-**Root cause:** Terraform `gpu_driver = "Install"` provisions the NVIDIA GPU driver on the
-OS. It does NOT deploy the NVIDIA Kubernetes Device Plugin DaemonSet. Without the device
-plugin, Kubernetes has no knowledge of the GPU resource and cannot schedule pods requesting
-`nvidia.com/gpu`.
-
-**Fix:** Added `gitops/platform-apps/nvidia-device-plugin.yaml` — an ArgoCD Application
-that deploys the official NVIDIA device plugin Helm chart (`nvidia.github.io/k8s-device-plugin`)
-into `kube-system` with the correct toleration for the `nvidia.com/gpu=present:NoSchedule`
-taint and `nodeSelector: accelerator: nvidia`.
-
-Also required: adding `nvcr.io` and `*.nvcr.io` to the Azure Firewall NVIDIA FQDN allow
-rule — the device plugin image is only published on NVIDIA Container Registry.
-
----
-
-### Issue 2 — Azure Blob CSI driver not enabled on AKS cluster
-
-**Symptom:**
-
-```
-MountVolume.MountDevice failed: driver name blob.csi.azure.com not found
-in the list of registered CSI drivers
-```
-
-**Root cause:** AKS does not enable the Azure Blob CSI driver by default. The Terraform
-`azurerm_kubernetes_cluster` resource requires an explicit `storage_profile { blob_driver_enabled = true }`
-block. Without it, the `blob.csi.azure.com` driver is unavailable on nodes.
-
-**Fix:**
+## Step 1 — Bootstrap Remote State & Apply Layer 1
 
 ```bash
-az aks update \
-  --resource-group rg-qwen-ephemeral-dev \
-  --name aks-qwen-dev \
-  --enable-blob-driver \
-  --yes
-```
+# 1a. Bootstrap remote state (once per subscription)
+cd terraform/layer1-persistent/bootstrap
+cp terraform.tfvars.example terraform.tfvars
+# Edit subscription_id and optional unique_suffix (e.g. "a1b2")
+terraform init
+terraform apply -var-file=terraform.tfvars
 
-Also added `storage_profile { blob_driver_enabled = true }` to the AKS Terraform module.
+STATE_SA=$(terraform output -raw state_storage_account_name)
+STATE_RG=$(terraform output -raw resource_group_name)
+
+# 1b. Apply Layer 1 persistent assets
+cd ..
+cp terraform.tfvars.example terraform.tfvars
+# Edit subscription_id, tenant_id, and matching unique_suffix
+terraform init \
+  -backend-config="resource_group_name=${STATE_RG}" \
+  -backend-config="storage_account_name=${STATE_SA}"
+
+terraform import -var-file=terraform.tfvars azurerm_resource_group.persistent "/subscriptions/<subscription-id>/resourceGroups/${STATE_RG}"
+terraform import -var-file=terraform.tfvars azurerm_storage_account.tfstate "/subscriptions/<subscription-id>/resourceGroups/${STATE_RG}/providers/Microsoft.Storage/storageAccounts/${STATE_SA}"
+terraform import -var-file=terraform.tfvars azurerm_storage_container.tfstate_layer1 "https://${STATE_SA}.blob.core.windows.net/tfstate-layer1"
+terraform import -var-file=terraform.tfvars azurerm_storage_container.tfstate_layer2 "https://${STATE_SA}.blob.core.windows.net/tfstate-layer2"
+
+terraform apply -var-file=terraform.tfvars
+cd ../..
+```
 
 ---
 
-### Issue 3 — Blob CSI `clientID` in volumeAttributes overrides `nodeStageSecretRef`
-
-**Symptom:**
-
-```
-MountVolume.SetUp failed: failed to list keys, error: POST
-.../storageAccounts/stqwenmodelsdev/listKeys
-RESPONSE 403: 403 Forbidden — AuthorizationFailed
-The client '<vllm-identity-client-id>' does not have authorization to perform action
-'Microsoft.Storage/storageAccounts/listKeys/action'
-```
-
-**Root cause:** The Azure Blob CSI driver's auth priority:
-
-1. If `clientID` is set in `spec.csi.volumeAttributes`, the driver uses that managed
-   identity to call `listKeys` on the storage management plane (to obtain the account key
-   for blobfuse2).
-2. `nodeStageSecretRef` is ignored if `clientID` is present.
-
-The vLLM managed identity only has `Storage Blob Data Reader` (data plane), not the
-`listKeys` management plane action.
-
-**Fix:** Two-part:
-
-1. Create a Kubernetes secret with the storage account key:
+## Step 2 — Upload Model Weights & Mirror Container Images
 
 ```bash
-kubectl create secret generic azure-blob-csi-secret \
-  --namespace gpu-inference \
-  --from-literal=azurestorageaccountname=stqwenmodelsdev \
-  --from-literal=azurestorageaccountkey="$(az storage account keys list \
-    --resource-group rg-qwen-persistent-dev \
-    --account-name stqwenmodelsdev \
-    --query '[0].value' -o tsv 2>/dev/null)"
-```
+export AZURE_SUBSCRIPTION_ID="<subscription-id>"
 
-1. Updated `gitops/charts/qwen-api/templates/persistentvolume.yaml` to:
-   - Add `nodeStageSecretRef` when `storage.csi.accountKeySecretName` is set
-   - Conditionally **omit** `clientID` from `volumeAttributes` when using the secret
-     (having both causes the driver to use `clientID` for `listKeys`, ignoring the secret)
+# Keyless Entra ID upload of Qwen/Qwen3-8B-AWQ -> Blob Storage
+bash scripts/upload-model.sh
 
-Relevant chart logic:
-
-```yaml
-volumeAttributes:
-  {{- if not .Values.storage.csi.accountKeySecretName }}
-  clientID: {{ .Values.storage.csi.clientID | quote }}
-  {{- end }}
-  protocol: fuse2
-{{- if .Values.storage.csi.accountKeySecretName }}
-nodeStageSecretRef:
-  name: {{ .Values.storage.csi.accountKeySecretName }}
-  namespace: {{ .Release.Namespace }}
-{{- end }}
+# Server-side `az acr import` of all 21 pinned platform & workload images -> ACR Premium
+bash scripts/mirror-images.sh
 ```
 
 ---
 
-### Issue 4 — vLLM crashes at startup: HuggingFace Hub check fails offline
-
-**Symptom:**
-
-```
-huggingface_hub.errors.OfflineModeIsEnabled: Cannot reach
-https://huggingface.co/Qwen/Qwen3-8B-AWQ/resolve/main/config.json:
-offline mode is enabled.
-```
-
-**Root cause:** When `--model` is a HuggingFace Hub model ID, vLLM makes an HTTPS request
-to Hub to resolve `config.json` even before checking the local `--download-dir`. With
-`TRANSFORMERS_OFFLINE=1` set, this check is blocked and vLLM exits immediately.
-
-Additionally, our upload script stores model weights flat in the blob container:
-
-```
-model-weights/qwen3-8b-awq/config.json
-model-weights/qwen3-8b-awq/model-*.safetensors
-...
-```
-
-This is NOT the HuggingFace cache directory format (`models--Qwen--Qwen3-8B-AWQ/snapshots/<hash>/...`),
-so the Hub ID approach would fail even if Hub were reachable.
-
-**Fix:** Changed `--model` arg in `gitops/charts/qwen-api/templates/deployment.yaml` from
-the Hub model ID to the local blob mount path:
-
-```
-Before: --model=Qwen/Qwen3-8B-AWQ --download-dir=/mnt/models/qwen3-8b-awq
-After:  --model=/mnt/models/qwen3-8b-awq
-```
-
-When a local path is passed, vLLM reads `config.json` directly from disk with no Hub
-connectivity required.
-
----
-
-### Issue 5 — Docker Hub large layer downloads blocked by firewall
-
-**Symptom:**
-
-```
-Failed to pull image "vllm/vllm-openai:v0.8.5": failed to copy:
-Get "https://production.cloudflare.docker.com/registry-v2/...": EOF
-```
-
-**Root cause:** Docker Hub routes large image layer downloads through
-`production.cloudflare.docker.com` CDN. The Azure Firewall had rules for
-`*.docker.io` and `*.r2.cloudflarestorage.com` but was missing this Cloudflare CDN.
-
-**Fix:** Added `production.cloudflare.docker.com` to the `allow-dockerhub-blob-cdn`
-rule in `terraform/layer2-ephemeral/modules/networking/firewall-rules.tf`.
-
----
-
-### Issue 6 — oauth2-proxy pod in `CreateContainerConfigError`
-
-**Symptom:**
-
-```
-Error: secret "oauth2-proxy-creds" not found
-```
-
-**Root cause:** By design, oauth2-proxy credentials (AAD client ID, client secret,
-cookie secret) are not committed to git. The secret must be created manually once per
-cluster before the pod can start.
-
-**Fix:** Create the secret (see Prerequisites section in `qwen-deployment.md`).
-The AAD app `qwen-aks-dev-oauth2` was created for this cluster with:
-
-- Client ID: `<oauth2-client-id>`
-- Redirect URI: `https://qwen.dev.internal/oauth2/callback`
-- Graph permissions: `openid`, `email`, `profile`
-- Tenant: `<tenant-id>`
-
----
-
-### Issue 7 — AKS control-plane identity missing Network Contributor on spoke VNet
-
-**Symptom:** `ingress-nginx` LoadBalancer service stuck at `<pending>` for hours.
-
-**Root cause:** AKS cloud-controller-manager needs `Network Contributor` on the spoke
-VNet to provision internal load balancers. This assignment was missing.
-
-**Fix:** Added to `terraform/layer2-ephemeral/modules/aks/rbac.tf`:
-
-```hcl
-resource "azurerm_role_assignment" "aks_network_contributor" {
-  scope                = var.spoke_vnet_id
-  role_definition_name = "Network Contributor"
-  principal_id         = azurerm_kubernetes_cluster.main.identity[0].principal_id
-}
-```
-
----
-
-### Issue 8 — ArgoCD perpetual OutOfSync on ValidatingWebhookConfiguration
-
-**Symptom:** cert-manager and KEDA apps permanently OutOfSync despite no changes.
-
-**Root cause:** AKS injects two `matchExpressions` into every
-`ValidatingWebhookConfiguration`'s `namespaceSelector` at the cluster level:
-
-- `kubernetes.azure.com/managedby NotIn aks`
-- `control-plane NotIn true`
-
-ArgoCD detects this as drift because these expressions are not in the Helm chart manifests.
-
-**Fix:**
-
-1. Added `RespectIgnoreDifferences=true` to `syncOptions` in both `cert-manager.yaml`
-   and `keda.yaml` ArgoCD Applications (without this, ArgoCD still marks them OutOfSync
-   even if it suppresses the UI diff).
-2. Added per-app `ignoreDifferences` for the VWC resource using `jqPathExpressions`
-   targeting `.webhooks[].namespaceSelector.matchExpressions`.
-3. Added global ArgoCD CM customizations in `argocd-install-values.yaml` for both
-   `ValidatingWebhookConfiguration` and `MutatingWebhookConfiguration`.
-
----
-
-## Firewall rules added during initial deployment
-
-The following FQDN rules were added beyond the initial Terraform plan:
-
-| Rule | Domain(s) added | Reason |
-|---|---|---|
-| `allow-nvidia` | `nvcr.io`, `*.nvcr.io` | NVIDIA device plugin image |
-| `allow-dockerhub-blob-cdn` | `production.cloudflare.docker.com` | Docker Hub layer CDN |
-| `allow-github` | `*.github.io`, `ghcr.io`, `pkg.github.com` | KEDA images + Helm repo |
-| `allow-kubernetes-registries` | `*.pkg.dev`, `*.amazonaws.com` | registry.k8s.io blob CDNs |
-| `allow-helm` | `charts.jetstack.io` | cert-manager Helm repo |
-
-All are committed to `terraform/layer2-ephemeral/modules/networking/firewall-rules.tf`.
-
----
-
-## Verifying a healthy cluster
+## Step 3 — Single-Apply Layer 2
 
 ```bash
-# All platform apps Synced + Healthy
+cd terraform/layer2-ephemeral
+cp terraform.tfvars.example terraform.tfvars
+# Fill in subscription_id, tenant_id, unique_suffix, your public IP (/32),
+# gitops_repo_url, public_domain, entra_oidc_client_id, and entra_oidc_app_object_id.
+
+terraform init \
+  -backend-config="resource_group_name=${STATE_RG}" \
+  -backend-config="storage_account_name=${STATE_SA}"
+
+terraform apply -var-file=terraform.tfvars
+```
+
+Point your DNS `A` record for `chat.<public_domain>` at:
+
+```bash
+terraform output -raw gateway_public_ip
+```
+
+---
+
+## Verifying a Healthy Cluster
+
+```bash
+eval "$(terraform -chdir=terraform/layer2-ephemeral output -raw get_credentials_command)"
+
+# All ArgoCD Applications Synced + Healthy
 kubectl get applications -n argocd
 
-# GPU node has nvidia.com/gpu allocatable
-kubectl get node -l accelerator=nvidia \
-  -o jsonpath='{.items[0].status.allocatable.nvidia\.com/gpu}'
-# Expected: 1
+# Envoy Gateways Programmed
+kubectl get gateway -n envoy-gateway-system
 
-# vLLM is responding
-POD=$(kubectl get pods -n gpu-inference -l app.kubernetes.io/name=qwen-api \
-  -o jsonpath='{.items[0].metadata.name}')
-kubectl exec -n gpu-inference "${POD}" -- \
-  curl -s http://localhost:8000/v1/models | python3 -m json.tool
-# Expected: model id "qwen"
-
-# Send a test completion
-kubectl exec -n gpu-inference "${POD}" -- \
-  curl -s http://localhost:8000/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -d '{"model":"qwen","messages":[{"role":"user","content":"Say hello."}],"max_tokens":20}' \
-  | python3 -m json.tool
+# KEDA HTTPScaledObject Ready (0 pods when idle = $0 GPU spend!)
+kubectl get httpscaledobject -n gpu-inference
 ```
+
+Open `https://chat.<public_domain>`, sign in with Entra ID, and send your first prompt — KEDA HTTP Add-on holds the stream while waking the T4 GPU node (`0 -> 1`) and loading Qwen3-8B.

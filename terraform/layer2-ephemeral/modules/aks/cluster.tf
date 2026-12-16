@@ -104,13 +104,14 @@ resource "azurerm_kubernetes_cluster" "main" {
     azure_rbac_enabled     = true
   }
 
-  # ── Application Gateway Ingress Controller (AGIC) ────────────────────────────
-  # Addon-mode AGIC: AKS manages the controller pod and its MSI.
-  # gateway_id references the pre-existing App Gateway created in the networking
-  # module. AGIC's MSI is granted Contributor on the AGW in rbac.tf.
+  # ── CSI Storage Drivers ──────────────────────────────────────────────────────
+  # Blob CSI driver is required to mount Qwen model weights from Layer 1 Blob
+  # Storage over Private Endpoint using Workload Identity OAuth tokens.
 
-  ingress_application_gateway {
-    gateway_id = var.app_gateway_id
+  storage_profile {
+    blob_driver_enabled = true
+    disk_driver_enabled = true
+    file_driver_enabled = true
   }
 
   # ── Observability ────────────────────────────────────────────────────────────

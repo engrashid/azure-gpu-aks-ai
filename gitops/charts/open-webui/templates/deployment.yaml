@@ -26,6 +26,14 @@ spec:
       {{- end }}
     spec:
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: open-webui
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -37,8 +45,16 @@ spec:
           env:
             - name: OPENAI_API_BASE_URL
               value: {{ .Values.openai.baseUrl | quote }}
+            {{- if .Values.openai.apiKeySecretName }}
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.openai.apiKeySecretName | quote }}
+                  key: {{ .Values.openai.apiKeySecretKey | quote }}
+            {{- else }}
             - name: OPENAI_API_KEY
               value: {{ .Values.openai.apiKey | quote }}
+            {{- end }}
             {{- range $k, $v := .Values.extraEnv }}
             - name: {{ $k }}
               value: {{ $v | quote }}

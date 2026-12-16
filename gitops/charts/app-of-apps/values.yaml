@@ -1,0 +1,19 @@
+# Safe placeholder defaults for offline CI `helm lint` / `helm template`.
+# Overridden automatically at runtime by Terraform (`modules/argocd`) via
+# `platform-bootstrap` Application's `spec.source.helm.valuesObject`.
+
+gitopsRepoUrl: "https://github.com/example/azure-gpu-aks-ai.git"
+targetRevision: "main"
+acrLoginServer: "acrqwendev0000.azurecr.io"
+publicDomain: "example.com"
+acmeEmail: "admin@example.com"
+m2mHost: "qwen.dev.internal"
+
+gatewayPipName: "pip-gw-qwen-dev"
+ephemeralRgName: "rg-qwen-ephemeral-dev"
+persistentRgName: "rg-qwen-persistent-dev"
+modelStorageAccountName: "stqwenmodelsdev0000"
+
+vllmIdentityClientId: "00000000-0000-0000-0000-000000000000"
+tenantId: "00000000-0000-0000-0000-000000000000"
+entraOidcClientId: "00000000-0000-0000-0000-000000000000"

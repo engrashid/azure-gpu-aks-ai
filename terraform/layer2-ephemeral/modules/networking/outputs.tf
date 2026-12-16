@@ -82,19 +82,19 @@ output "private_dns_zone_ids" {
   value       = { for k, v in azurerm_private_dns_zone.zones : k => v.id }
 }
 
-# ── Application Gateway ─────────────────────────────────────────────────────────
+# ── Envoy Gateway Public IP ─────────────────────────────────────────────────────
 
-output "app_gateway_id" {
-  description = "Azure resource ID of the Application Gateway (passed to AKS AGIC addon)"
-  value       = azurerm_application_gateway.this.id
+output "gateway_public_ip_id" {
+  description = "Azure resource ID of the static Public IP bound by Envoy Gateway"
+  value       = azurerm_public_ip.gateway.id
 }
 
-output "app_gateway_public_ip" {
-  description = "Public IP address of the Application Gateway — create a DNS A record pointing your chat hostname here"
-  value       = azurerm_public_ip.appgw.ip_address
+output "gateway_public_ip" {
+  description = "Public IP address of Envoy Gateway — create a DNS A record pointing chat.<domain> here"
+  value       = azurerm_public_ip.gateway.ip_address
 }
 
-output "appgw_subnet_id" {
-  description = "Azure resource ID of the Application Gateway subnet"
-  value       = azurerm_subnet.appgw.id
+output "gateway_public_ip_name" {
+  description = "Resource name of the Envoy Gateway Public IP (passed via Azure LB service annotations)"
+  value       = azurerm_public_ip.gateway.name
 }

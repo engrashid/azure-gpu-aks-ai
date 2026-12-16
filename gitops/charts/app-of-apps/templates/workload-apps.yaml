@@ -1,0 +1,101 @@
+# ── Wave 3: Qwen3-8B vLLM GPU Inference (0–2 scale-to-zero + M2M HTTPRoute) ───
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: qwen-api
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: workloads
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: workloads
+  source:
+    repoURL: {{ .Values.gitopsRepoUrl | quote }}
+    targetRevision: {{ .Values.targetRevision | quote }}
+    path: gitops/charts/qwen-api
+    helm:
+      releaseName: qwen-api
+      valueFiles:
+        - ../../envs/dev/qwen-values.yaml
+      valuesObject:
+        image:
+          repository: "{{ .Values.acrLoginServer }}/vllm/vllm-openai"
+        storage:
+          csi:
+            storageAccountName: {{ .Values.modelStorageAccountName | quote }}
+            resourceGroup: {{ .Values.persistentRgName | quote }}
+            clientID: {{ .Values.vllmIdentityClientId | quote }}
+            tenantID: {{ .Values.tenantId | quote }}
+        gateway:
+          m2mHost: {{ .Values.m2mHost | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gpu-inference
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+---
+# ── Wave 3: Open WebUI (Entra ID OIDC SecurityPolicy + HTTPRoute on public GW) ─
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: open-webui
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: workloads
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: workloads
+  source:
+    repoURL: {{ .Values.gitopsRepoUrl | quote }}
+    targetRevision: {{ .Values.targetRevision | quote }}
+    path: gitops/charts/open-webui
+    helm:
+      releaseName: open-webui
+      valueFiles:
+        - ../../envs/dev/open-webui-values.yaml
+      valuesObject:
+        image:
+          repository: "{{ .Values.acrLoginServer }}/open-webui/open-webui"
+        gateway:
+          host: "chat.{{ .Values.publicDomain }}"
+        oidc:
+          tenantId: {{ .Values.tenantId | quote }}
+          clientId: {{ .Values.entraOidcClientId | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ai-chat
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

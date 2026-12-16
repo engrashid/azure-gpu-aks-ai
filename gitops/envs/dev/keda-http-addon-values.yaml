@@ -1,0 +1,52 @@
+# KEDA HTTP Add-on Helm values — true 0–2 GPU scale-to-zero interceptor
+#
+# When `qwen-api` is scaled to 0 pods (and the GPU node pool is at 0 nodes),
+# the interceptor holds incoming inference requests open while signaling KEDA
+# to scale `qwen-api` 0 -> 1, which triggers AKS Cluster Autoscaler to boot a
+# T4 GPU node, mount weights via BlobFuse2 Workload Identity, and load Qwen3-8B.
+#
+# `responseHeaderTimeout: 660s` (11 min) matches the vLLM startupProbe budget.
+
+operator:
+  replicas: 1
+  nodeSelector:
+    role: user
+  tolerations: []
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+scaler:
+  replicas: 1
+  nodeSelector:
+    role: user
+  tolerations: []
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+interceptor:
+  replicas:
+    min: 1
+    max: 2
+  nodeSelector:
+    role: user
+  tolerations: []
+  responseHeaderTimeout: 660s
+  tcpConnectTimeout: 10s
+  keepAlive: 60s
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
