@@ -1,6 +1,7 @@
 # Private LLM Inference Platform on Azure AKS (GPU)
 
 [![CI](https://github.com/engrashid/azure-gpu-aks-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/engrashid/azure-gpu-aks-ai/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/engrashid/azure-gpu-aks-ai)](https://github.com/engrashid/azure-gpu-aks-ai/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 A production-ready, spin-and-ready self-hosted LLM platform on Azure Kubernetes Service: **Qwen3-8B (AWQ) served by vLLM on NVIDIA T4 GPUs**, fronted by an **Envoy Gateway (Gateway API)** edge with native **Entra ID OIDC**, **true 0–2 GPU scale-to-zero** via **KEDA HTTP Add-on + Prometheus**, keyless **Workload Identity** storage mounts, private **ACR Premium** image mirroring, and zero-wildcard-CDN **Azure Firewall** egress lockdown.
